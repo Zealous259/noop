@@ -57,6 +57,7 @@ struct DialTrainView: View {
     }
 
     private func reload() async {
+        guard repo.loaded else { return }
         await model.load(repo: repo, profile: profile, offset: 0, mode: DayCycleMode.persisted(dayCycleRaw))
         load = Array(TrainingLoadEngine.evaluate(days: repo.days.map { .init(day: $0.day, load: $0.strain) }).points.suffix(42))
 

@@ -62,6 +62,7 @@ struct DialBodyView: View {
     }
 
     private func reload() async {
+        guard repo.loaded else { return }
         await model.load(repo: repo, profile: profile, offset: 0, mode: DayCycleMode.persisted(dayCycleRaw))
         async let v = repo.exploreSeries(key: "vitality", source: "my-whoop")
         async let f = repo.exploreSeries(key: "fitness_age", source: "my-whoop")

@@ -49,6 +49,9 @@ final class DialDayModel: ObservableObject {
     }
 
     func load(repo: Repository, profile: ProfileStore, offset: Int, mode: DayCycleMode) async {
+        // Before the store's first read there is nothing to tell apart from an empty one. That read bumps
+        // `refreshSeq`, which every tab keys its load on, so this runs again the moment it is done.
+        guard repo.loaded else { return }
         generation += 1
         let mine = generation
         let cal = Calendar.current

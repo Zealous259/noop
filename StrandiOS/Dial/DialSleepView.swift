@@ -71,6 +71,7 @@ struct DialSleepView: View {
     }
 
     private func load() async {
+        guard repo.loaded else { return }
         await model.load(repo: repo, profile: profile, offset: 0, mode: DayCycleMode.persisted(dayCycleRaw))
         let sessions = await repo.allSleepSessions()
         ledger = SleepModel.build(SleepModelInputs(days: repo.days, sleeps: repo.sleeps, allSessions: sessions,
