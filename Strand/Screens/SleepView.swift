@@ -595,7 +595,12 @@ struct SleepView: View {
     @ViewBuilder private var sleepTopBackground: some View {
         #if os(iOS)
         if DialDesign.isOn {
-            DialWorld.rest.stage.frame(height: 900).accessibilityHidden(true)
+            // Deep at the top, so the system picks a white clock and back button in light mode too. It stops well
+            // above the tab bar: the page fades out down there and would let the colour through.
+            DialWorld.rest.stage
+                .overlay(LinearGradient(colors: [.black.opacity(0.46), .black.opacity(0)], startPoint: .top, endPoint: .center))
+                .frame(height: 600)
+                .accessibilityHidden(true)
         } else {
             sleepNightTopBackground
         }
