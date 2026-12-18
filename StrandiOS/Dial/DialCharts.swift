@@ -50,10 +50,14 @@ struct DialHeartStrip: View {
         VStack(spacing: 5) {
             Canvas { ctx, size in
                 let s = scale
-                let y = { (b: Double) in size.height - 3 - (b - s.lo) / (s.hi - s.lo) * (size.height - 6) }
+                let room: CGFloat = size.height - 6
+                let y: (Double) -> CGFloat = { b in
+                    let k = CGFloat((b - s.lo) / (s.hi - s.lo))
+                    return size.height - 3 - k * room
+                }
                 ctx.fill(Path(CGRect(x: 0, y: size.height - 1, width: size.width, height: 1)), with: .color(DialInk.line))
                 for b in bars {
-                    let x = (Double(b.startTs - dayStart) + 300) / 86_400 * size.width
+                    let x: CGFloat = CGFloat(b.startTs - dayStart + 300) / 86_400 * size.width
                     guard x >= 0, x <= size.width else { continue }
                     let working = workouts.contains { $0.contains(b.startTs + 300) }
                     var p = Path()
@@ -177,9 +181,11 @@ struct DialLoadChart: View {
     var body: some View {
         Canvas { ctx, size in
             guard points.count > 1 else { return }
-            let hi = max(points.map { max($0.acuteLoad, $0.chronicLoad * 1.3) }.max() ?? 1, 1) * 1.05
-            let x = { (i: Int) in CGFloat(i) / CGFloat(points.count - 1) * (size.width - 12) + 2 }
-            let y = { (v: Double) in size.height - 4 - v / hi * (size.height - 10) }
+            let peaks: [Double] = points.map { max($0.acuteLoad, $0.chronicLoad * 1.3) }
+            let hi: Double = max(peaks.max() ?? 1, 1) * 1.05
+            let wide: CGFloat = size.width - 12, tall: CGFloat = size.height - 10, steps = CGFloat(points.count - 1)
+            let x: (Int) -> CGFloat = { i in CGFloat(i) / steps * wide + 2 }
+            let y: (Double) -> CGFloat = { v in size.height - 4 - CGFloat(v / hi) * tall }
             var band = Path()
             for (i, p) in points.enumerated() {
                 let q = CGPoint(x: x(i), y: y(p.chronicLoad * 1.3))
@@ -214,9 +220,10 @@ struct DialSpark: View {
         Canvas { ctx, size in
             guard values.count > 1, let lo = values.min(), let hi = values.max() else { return }
             let span = max(hi - lo, 0.0001)
-            let pt = { (i: Int) in
-                CGPoint(x: CGFloat(i) / CGFloat(values.count - 1) * (size.width - 10) + 2,
-                        y: size.height - 6 - (values[i] - lo) / span * (size.height - 12))
+            let wide: CGFloat = size.width - 10, tall: CGFloat = size.height - 12, steps = CGFloat(values.count - 1)
+            let pt: (Int) -> CGPoint = { i in
+                let k = CGFloat((values[i] - lo) / span)
+                return CGPoint(x: CGFloat(i) / steps * wide + 2, y: size.height - 6 - k * tall)
             }
             var p = Path()
             p.move(to: pt(0))

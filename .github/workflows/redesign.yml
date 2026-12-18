@@ -15,9 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # All three jobs use the Intel pools: the Apple silicon one can be full for longer than GitHub lets a job
+  # wait, and it then fails without ever starting.
   screens:
-    runs-on: macos-26
-    timeout-minutes: 75
+    runs-on: macos-26-intel
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v5
       - run: brew install xcodegen
@@ -26,7 +28,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -scheme NOOPiOS -configuration Debug -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/dd ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            -derivedDataPath build/dd ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee build.log \
             | grep -E "error:|\*\* BUILD|StrandiOS/Dial.*warning:" | sort -u
       - name: Errors
@@ -44,8 +46,8 @@ jobs:
           if-no-files-found: warn
 
   tests:
-    runs-on: macos-26
-    timeout-minutes: 75
+    runs-on: macos-26-intel
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v5
       - run: brew install xcodegen
@@ -64,8 +66,7 @@ jobs:
         with: { name: tests, path: test.log, if-no-files-found: warn }
 
   ipa:
-    # The Intel pool: the Apple silicon one can be full for longer than GitHub lets a job wait. The app
-    # needs the iOS 26 SDK, which this image carries beside its default Xcode.
+    # The app needs the iOS 26 SDK, which this image carries beside its default Xcode.
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
