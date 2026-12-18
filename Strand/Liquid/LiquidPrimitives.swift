@@ -555,6 +555,22 @@ struct CountUpNumber: View, Animatable {
     }
 }
 
+// MARK: - The number on a vessel
+
+/// The halo that lifts a number off a vessel. A vessel is dark in Dark Mode; in light mode its plate is
+/// white and the digits dark, where a halo would only smudge them.
+private struct VesselNumberShade: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        content.shadow(color: scheme == .dark ? .black.opacity(0.5) : .clear, radius: radius, y: 1)
+    }
+}
+
+extension View {
+    func vesselNumberShade(radius: CGFloat = 6) -> some View { modifier(VesselNumberShade(radius: radius)) }
+}
+
 // MARK: - LiquidScoreGauge — Home hero score instrument (shared)
 
 /// The liquid score gauge used on Today (`HeroScoreCell`): a `LiquidVessel` fill with a count-up centre
@@ -603,7 +619,7 @@ struct LiquidScoreGauge: View {
                 }
             }
             .foregroundStyle(numberColor)
-            .shadow(color: .black.opacity(0.5), radius: 6, y: 1)
+            .vesselNumberShade()
             .lineLimit(1)
             .minimumScaleFactor(0.6)
             .allowsHitTesting(false)

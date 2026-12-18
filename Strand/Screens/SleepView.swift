@@ -163,7 +163,7 @@ struct SleepView: View {
                        // re-evaluates this heavy body.
                        onRefresh: { await repo.refresh() },
                        lazy: true,
-                       topBackground: resolved == nil ? nil : AnyView(sleepNightTopBackground)) {
+                       topBackground: resolved == nil || DialDesign.isOn ? nil : AnyView(sleepNightTopBackground)) {
             Group {
                 if let resolved {
                     // Each top-level section fades + rises in sequence on first appear (Reduce-Motion safe).
@@ -182,6 +182,7 @@ struct SleepView: View {
                             .padding(.horizontal, -16)
                             .padding(.top, DialDesign.isOn ? -4 : -24)
                             .staggeredAppear(index: 0)
+                            .background(alignment: .bottom) { dialHeroStage.padding(.horizontal, -16) }
                         alarmsEntry
                         // #sleep-layout: the analytical cards render in the user's saved order minus the
                         // hidden set, below the pinned Rest hero. Reordered via the Arrange sheet.
@@ -517,7 +518,7 @@ struct SleepView: View {
             } label: {
                 Label("Customize", systemImage: "slider.horizontal.3")
                     .font(StrandFont.footnote)
-                    .foregroundStyle(StrandPalette.textTertiary)
+                    .foregroundStyle(DialDesign.isOn ? Color.white.opacity(0.85) : StrandPalette.textTertiary)
             }
             .buttonStyle(.plain)
         }
@@ -547,8 +548,8 @@ struct SleepView: View {
                         diameter: 184,
                         animated: true,
                         captionText: String(localized: "of 100"),
-                        numberColor: Color.white.opacity(0.98),
-                        captionColor: Color.white.opacity(0.52)
+                        numberColor: StrandPalette.textPrimary,
+                        captionColor: StrandPalette.textSecondary
                     )
                     Text(sleepScoreWord(score))
                         .font(StrandFont.subhead.weight(.semibold))
@@ -585,9 +586,23 @@ struct SleepView: View {
             sleepArrangeAffordance
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
-                .padding(.bottom, 6)
+                .padding(.bottom, DialDesign.isOn ? 16 : 6)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// The header in the dial design: the Sleep tab's own colour, carried up past the top of the page so a pull
+    /// down never shows its edge.
+    @ViewBuilder private var dialHeroStage: some View {
+        #if os(iOS)
+        if DialDesign.isOn {
+            UnevenRoundedRectangle(bottomLeadingRadius: DialMetric.sheetRadius, bottomTrailingRadius: DialMetric.sheetRadius,
+                                   style: .continuous)
+                .fill(DialWorld.rest.stage)
+                .frame(height: 1000)
+                .accessibilityHidden(true)
+        }
+        #endif
     }
 
     /// Fixed night-scene band behind Sleep scroll content — same ScreenScaffold.topBackground pattern

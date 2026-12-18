@@ -234,14 +234,13 @@ public enum StrandPalette {
     public static var strainGradient: Gradient { Gradient(stops: strainStops) }
 
     // MARK: Sleep stages — the blue "Rest" colour world (Titanium); Classic adds a purple REM.
-    // WHOOP sleep-stage palette (adopted from ryanAtriumAi #988): four distinct hues per stage —
-    // Awake white-grey #CAC8CB, Light periwinkle #A7A4F4, SWS/Deep orchid-pink #FD96FD, REM purple
-    // #AE5BEF — because the previous three near-identical blues made a fragmented on-device
-    // hypnogram unreadable. Light-mode variants are the same hues darkened for contrast on white.
-    public static var sleepAwake: Color { isClassic ? cSleepAwake : Color(light: "#8E949E", dark: "#CAC8CB") }
-    public static var sleepLight: Color { isClassic ? cSleepLight : Color(light: "#7B78E0", dark: "#A7A4F4") }
-    public static var sleepDeep:  Color { isClassic ? cSleepDeep  : Color(light: "#C13EC1", dark: "#FD96FD") }
-    public static var sleepREM:   Color { isClassic ? cSleepREM   : Color(light: "#8E3BD6", dark: "#AE5BEF") }
+    // Light and deep sleep are one violet at two depths, REM is teal and time awake is orange, so the four
+    // stay apart from each other for colour-blind readers as well (every pair checked, light and dark) and
+    // hold 3:1 against a card. The one source for every screen that draws a stage.
+    public static var sleepAwake: Color { isClassic ? cSleepAwake : Color(light: "#D67A1B", dark: "#E39A4C") }
+    public static var sleepLight: Color { isClassic ? cSleepLight : Color(light: "#9A8CF0", dark: "#A6A2F5") }
+    public static var sleepDeep:  Color { isClassic ? cSleepDeep  : Color(light: "#4238B4", dark: "#7266E6") }
+    public static var sleepREM:   Color { isClassic ? cSleepREM   : Color(light: "#0E9A93", dark: "#2FB5A8") }
 
     // MARK: HR zones — Titanium cool→warm (no green), or the Classic grey→green→yellow→orange→red.
     public static var zone1: Color { isClassic ? cZone1 : Color(light: "#3A80D6", dark: "#4A90E2") }

@@ -55,7 +55,7 @@ struct DialBodyView: View {
         else { verdict = String(localized: "\(off.count) things are off") }
         return DialReading(score: vitality, text: vitality.map { String(Int($0.rounded())) }, icon: "calendar",
                            label: String(localized: "Vitality"), verdict: verdict,
-                           detail: model.loaded ? (vitality == nil ? String(localized: "Starts after a full week")
+                           detail: model.loaded ? (vitality == nil ? String(localized: "Vitality starts after a week")
                                                                    : String(localized: "Vitality updates every week")) : nil)
     }
 

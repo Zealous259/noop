@@ -89,14 +89,8 @@ enum DialInk {
     static let line  = Color(light: "#E6E6EB", dark: "#3D404A")
     static let track = Color(light: "#E6E7EC", dark: "#40434E")
 
-    static func stage(_ s: SleepStage) -> Color {
-        switch s {
-        case .awake: return Color(light: "#D67A1B", dark: "#F3B06B")
-        case .rem:   return Color(light: "#2B93D4", dark: "#7CCBF5")
-        case .light: return Color(light: "#7F86EC", dark: "#A6ABF6")
-        case .deep:  return Color(light: "#4238B4", dark: "#7F75EE")
-        }
-    }
+    /// One colour per sleep stage in the whole app.
+    static func stage(_ s: SleepStage) -> Color { StrandPalette.sleepStageColor(s) }
 }
 
 enum DialMetric {
