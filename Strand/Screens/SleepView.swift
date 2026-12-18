@@ -163,7 +163,7 @@ struct SleepView: View {
                        // re-evaluates this heavy body.
                        onRefresh: { await repo.refresh() },
                        lazy: true,
-                       topBackground: resolved == nil || DialDesign.isOn ? nil : AnyView(sleepNightTopBackground)) {
+                       topBackground: resolved == nil ? nil : AnyView(sleepTopBackground)) {
             Group {
                 if let resolved {
                     // Each top-level section fades + rises in sequence on first appear (Reduce-Motion safe).
@@ -182,8 +182,8 @@ struct SleepView: View {
                             .padding(.horizontal, -16)
                             .padding(.top, DialDesign.isOn ? -4 : -24)
                             .staggeredAppear(index: 0)
-                            .background(alignment: .bottom) { dialHeroStage.padding(.horizontal, -16) }
                         alarmsEntry
+                            .background(alignment: .top) { dialSheet }
                         // #sleep-layout: the analytical cards render in the user's saved order minus the
                         // hidden set, below the pinned Rest hero. Reordered via the Arrange sheet.
                         ForEach(Array(sleepVisibleSections.enumerated()), id: \.element) { idx, section in
@@ -578,7 +578,7 @@ struct SleepView: View {
 
             SourceBadge(
                 score != nil ? heroSource(for: night) : (repo.activeDeviceIsOura ? "Oura" : "On-device"),
-                tint: StrandPalette.restColor
+                tint: DialDesign.isOn ? .white : StrandPalette.restColor
             )
             .padding(.top, 8)
 
@@ -591,15 +591,31 @@ struct SleepView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The header in the dial design: the Sleep tab's own colour, carried up past the top of the page so a pull
-    /// down never shows its edge.
-    @ViewBuilder private var dialHeroStage: some View {
+    /// The dial design stands the header on the Sleep tab's own colour; the classic one on the night scene.
+    @ViewBuilder private var sleepTopBackground: some View {
         #if os(iOS)
         if DialDesign.isOn {
-            UnevenRoundedRectangle(bottomLeadingRadius: DialMetric.sheetRadius, bottomTrailingRadius: DialMetric.sheetRadius,
+            DialWorld.rest.stage.frame(height: 900).accessibilityHidden(true)
+        } else {
+            sleepNightTopBackground
+        }
+        #else
+        sleepNightTopBackground
+        #endif
+    }
+
+    /// In the dial design the cards ride on a sheet over that colour, as they do on the tabs. Painted behind the
+    /// first card and down past the end of the page, so the page's own layout is untouched.
+    @ViewBuilder private var dialSheet: some View {
+        #if os(iOS)
+        if DialDesign.isOn {
+            UnevenRoundedRectangle(topLeadingRadius: DialMetric.sheetRadius, topTrailingRadius: DialMetric.sheetRadius,
                                    style: .continuous)
-                .fill(DialWorld.rest.stage)
-                .frame(height: 1000)
+                .fill(StrandPalette.surfaceBase)
+                .frame(height: 12_000)
+                .padding(.horizontal, -NoopMetrics.screenHPadding)
+                .offset(y: -16)
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
         #endif
