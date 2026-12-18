@@ -32,6 +32,13 @@ enum AppleDemoSeeder {
     /// launch … --demo-seed`).
     static var requested: Bool { CommandLine.arguments.contains("--demo-seed") }
 
+    /// `--demo-days N`: keep only the last N days and no Charge, the way a new strap looks.
+    private static var daysToKeep: Int? {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--demo-days"), i + 1 < args.count else { return nil }
+        return Int(args[i + 1])
+    }
+
     /// Seed only if requested AND the store is empty. Safe to call on every launch.
     static func seedIfRequested(into store: WhoopStore) async {
         guard requested else { return }
@@ -223,6 +230,23 @@ enum AppleDemoSeeder {
             bodyAgeDemo -= 0.6
         }
 
+        if let keep = daysToKeep {
+            daily = daily.suffix(keep).map { d in
+                DailyMetric(day: d.day, totalSleepMin: d.totalSleepMin, efficiency: d.efficiency,
+                            deepMin: d.deepMin, remMin: d.remMin, lightMin: d.lightMin,
+                            disturbances: d.disturbances, restingHr: d.restingHr, avgHrv: d.avgHrv,
+                            recovery: nil, strain: d.strain, exerciseCount: d.exerciseCount,
+                            spo2Pct: d.spo2Pct, skinTempDevC: d.skinTempDevC, respRateBpm: d.respRateBpm)
+            }
+            let kept = Set(daily.map(\.day))
+            let weekly: Set<String> = ["fitness_age", "vo2max_est", "vitality", "body_age"]
+            sleeps = Array(sleeps.suffix(keep))
+            series = series.filter { kept.contains($0.day) && !weekly.contains($0.key) }
+            appleRows = appleRows.filter { kept.contains($0.day) }
+            journal = journal.filter { kept.contains($0.day) }
+            workouts = []
+        }
+
         _ = try await store.upsertDailyMetrics(daily, deviceId: whoop)
         _ = try await store.upsertSleepSessions(sleeps, deviceId: whoop)
         _ = try await store.upsertMetricSeries(series, deviceId: whoop)
@@ -233,7 +257,7 @@ enum AppleDemoSeeder {
         NSLog("AppleDemoSeeder: seeded \(daily.count) days, \(workouts.count) workouts.")
     }
 
-    /// One reading a minute from yesterday's midnight to now, plus a morning run today, so the screens that
+    /// A reading every ten seconds from yesterday's midnight to now, plus a morning run today, so the screens that
     /// read raw heart rate (the day strip, live Effort) have something to draw. Its own generator, so the
     /// 120 day dataset above stays identical to Android's.
     private static func seedHeartRate(into store: WhoopStore) async throws {
@@ -243,7 +267,7 @@ enum AppleDemoSeeder {
         let now = Int(Date().timeIntervalSince1970)
         let runStart = 7 * 3600 + 600, runEnd = runStart + 42 * 60
         var streams = Streams()
-        for ts in stride(from: midnight - 86_400, to: now, by: 60) {
+        for ts in stride(from: midnight - 86_400, to: now, by: 10) {
             let s = ((ts - midnight) % 86_400 + 86_400) % 86_400
             let hour = Double(s) / 3600
             let base: Double

@@ -317,7 +317,8 @@ struct RootTabView: View {
     }
 
     #if DEBUG
-    /// Screenshots only: `--dial-tab 0...3` picks a tab and `--dial-push strap|trends|settings` opens a screen on it.
+    /// Screenshots only: `--dial-tab 0...3` picks a tab, `--dial-push strap|trends|settings|hrv|workout` opens a
+    /// screen on it, and `--dial-push tour` opens every screen the old More list had, one after another.
     private func applyDialDemoArguments() {
         let args = CommandLine.arguments
         func value(_ flag: String) -> String? {
@@ -330,9 +331,39 @@ struct RootTabView: View {
         case "trends":   tabPaths[selectedTab].append(DialRoute.trends)
         case "settings": tabPaths[selectedTab].append(DialRoute.screen(.settings))
         case "hrv":      tabPaths[selectedTab].append(TabRoute.metric("hrv"))
+        case "workout":
+            Task {
+                for _ in 0..<120 {
+                    if let w = await repo.workoutRows().first {
+                        tabPaths[selectedTab].append(DialRoute.workout(start: w.startTs, sport: w.sport, source: w.source))
+                        return
+                    }
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+            }
+        case "tour":
+            Task {
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+                for (name, screen) in Self.tour {
+                    tabPaths[0] = NavigationPath([DialRoute.screen(screen)])
+                    NSLog("DIALTOUR %@", name)
+                    try? await Task.sleep(nanoseconds: 9_000_000_000)
+                }
+                NSLog("DIALTOUR done")
+            }
         default: break
         }
     }
+
+    private static let tour: [(String, MoreDestination)] = [
+        ("insightsHub", .insightsHub), ("intelligence", .intelligence), ("coach", .coach), ("insights", .insights),
+        ("explore", .explore), ("compare", .compare), ("live", .live), ("workouts", .workouts),
+        ("liftLog", .liftLog), ("health", .health), ("labBook", .labBook), ("stress", .stress),
+        ("breathe", .breathe), ("intervals", .intervals), ("rhythm", .rhythm), ("fusedRecord", .fusedRecord),
+        ("appleHealth", .appleHealth), ("miBand", .miBand), ("dataSources", .dataSources), ("backupSync", .backupSync),
+        ("shortcutsExport", .shortcutsExport), ("noopLimitations", .noopLimitations), ("alarms", .alarms), ("automations", .automations),
+        ("testCentre", .testCentre), ("siriShortcuts", .siriShortcuts), ("powerSaving", .powerSaving), ("settings", .settings),
+    ]
     #endif
 
     /// Mandatory launch gates defer an external action. Once the shell is available, an explicit Home

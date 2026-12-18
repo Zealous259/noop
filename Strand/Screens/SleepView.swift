@@ -2107,12 +2107,7 @@ struct SleepView: View {
 
     /// Efficiency in percent. Prefer the stored session value, else asleep / time-in-bed.
     private func efficiencyPct(_ night: Night) -> Double? {
-        if let stored = night.session.efficiency ?? repo.today?.efficiency {
-            return stored <= 1.0 ? stored * 100 : stored
-        }
-        let bed = night.timeInBed
-        guard bed > 0 else { return nil }
-        return Swift.min(100, night.stages.asleep / bed * 100)
+        SleepModel.efficiencyPct(night, today: repo.today)
     }
 
     private func durationText(_ minutes: Double) -> String {

@@ -30,6 +30,7 @@ struct DialPage<Title: View, Action: View, Cards: View>: View {
 
     @Environment(\.scrollToTopSignal) private var scrollToTopSignal
     private static var topID: String { "dial.top" }
+    private static var bottomID: String { "dial.bottom" }
 
     var body: some View {
         GeometryReader { geo in
@@ -42,7 +43,10 @@ struct DialPage<Title: View, Action: View, Cards: View>: View {
                                   title: title, action: action)
                             .contentShape(Rectangle())
                             .simultaneousGesture(dayFlick, including: onDayStep == nil ? .subviews : .all)
-                        VStack(spacing: DialMetric.gap) { cards() }
+                        VStack(spacing: DialMetric.gap) {
+                            cards()
+                            Color.clear.frame(height: 0).id(Self.bottomID)
+                        }
                             .padding(.horizontal, DialMetric.side)
                             .padding(.top, 16)
                             .padding(.bottom, DialMetric.bottomRoom)
@@ -64,6 +68,16 @@ struct DialPage<Title: View, Action: View, Cards: View>: View {
                     VStack(spacing: 0) { world.stageTop; DialInk.page }.ignoresSafeArea()
                 }
                 .ignoresSafeArea(edges: .top)
+                #if DEBUG
+                // Screenshots only: `--dial-bottom` shows the end of the page.
+                .task {
+                    guard CommandLine.arguments.contains("--dial-bottom") else { return }
+                    for _ in 0..<8 {
+                        try? await Task.sleep(nanoseconds: 1_000_000_000)
+                        proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                    }
+                }
+                #endif
                 .onChange(of: scrollToTopSignal) { _, _ in
                     withAnimation(.spring(response: 0.4, dampingFraction: 1)) { proxy.scrollTo(Self.topID, anchor: .top) }
                 }
@@ -104,7 +118,7 @@ private struct DialStage<Title: View, Action: View>: View {
             HStack(spacing: 8) { title() }
                 .frame(height: DialMetric.control)
                 .padding(.horizontal, 20)
-            dial.frame(height: 246 * scale)
+            dial.frame(height: 262 * scale)
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(reading.verdict)
@@ -128,9 +142,15 @@ private struct DialStage<Title: View, Action: View>: View {
         .background(alignment: .top) {
             ScoreDial(lit: lit, target: targetFins, world: world, still: still, replay: replay)
                 .frame(width: 440 * scale, height: 500 * scale)
-                .offset(y: safeTop - 62 * scale)
+                .offset(y: safeTop - 46 * scale)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        }
+        // The system colours the clock by what is behind it. A little shade at the very top keeps it white
+        // on every world, not only the darker two.
+        .background(alignment: .top) {
+            LinearGradient(colors: [.black.opacity(0.22), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: safeTop + 44)
         }
         .clipped()
         .onAppear { count(from: 0) }
@@ -147,7 +167,7 @@ private struct DialStage<Title: View, Action: View>: View {
                     .frame(width: 190 * scale)
                 Text(reading.label).font(.headline)
             }
-            .offset(y: 8 * scale)
+            .offset(y: 16 * scale)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }

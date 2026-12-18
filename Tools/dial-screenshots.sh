@@ -1,72 +1,126 @@
 #!/usr/bin/env bash
 #
-# Screenshot every dial tab in the iOS simulator on synthetic data, light and dark.
+# Screenshot the dial design in the iOS simulator on synthetic data. Fails if the app dies on any screen.
 #
 # Usage:
-#   Tools/dial-screenshots.sh path/to/derivedData path/to/output
+#   Tools/dial-screenshots.sh path/to/NOOP.app path/to/output light|dark|small|new|tour
 
 set -euo pipefail
 
-DD="${1:?usage: $0 derivedData output}"
-OUT="${2:?usage: $0 derivedData output}"
-APP=$(find "$DD/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -type d | head -1)
-[ -n "$APP" ] || { echo "no simulator app under $DD" >&2; exit 1; }
+APP="${1:?usage: $0 app output set}"
+OUT="${2:?usage: $0 app output set}"
+SET="${3:?usage: $0 app output set}"
 BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
 mkdir -p "$OUT"
+DIED=0
 
 # The app's clock: late afternoon, so a day has something in it whenever this runs.
 HOUR=$((10#$(date -u +%H)))
 SHIFT=$((17 - HOUR))
-if [ "$SHIFT" -ge 0 ]; then ZONE="Etc/GMT-$SHIFT"; else ZONE="Etc/GMT+$((-SHIFT))"; fi
-[ "$SHIFT" -gt 14 ] && ZONE="Etc/GMT-14"
-[ "$SHIFT" -lt -12 ] && ZONE="Etc/GMT+12"
-export SIMCTL_CHILD_TZ="$ZONE"
-echo "zone $ZONE"
+if [ "$SHIFT" -gt 14 ]; then SHIFT=14; fi
+if [ "$SHIFT" -lt -12 ]; then SHIFT=-12; fi
+if [ "$SHIFT" -ge 0 ]; then export SIMCTL_CHILD_TZ="Etc/GMT-$SHIFT"; else export SIMCTL_CHILD_TZ="Etc/GMT+$((-SHIFT))"; fi
 
-pick() {
-  xcrun simctl list devices available | grep -E "^ *$1 \(" | head -1 | grep -oE '[0-9A-F-]{36}'
+pick() { # first available device whose name is exactly one of the arguments
+  local n id
+  for n in "$@"; do
+    id=$(xcrun simctl list devices available | grep -E "^ *$n \(" | tail -1 | grep -oE '[0-9A-F-]{36}' || true)
+    if [ -n "$id" ]; then echo "$id"; return 0; fi
+  done
+  echo "none of: $*" >&2; return 1
 }
 
-shoot() { # udid name args...
-  local udid=$1 name=$2; shift 2
-  xcrun simctl terminate "$udid" "$BUNDLE" >/dev/null 2>&1 || true
-  xcrun simctl launch "$udid" "$BUNDLE" --demo-seed "$@" >/dev/null
-  sleep "${SETTLE:-9}"
-  xcrun simctl io "$udid" screenshot --type=png "$OUT/$name.png" >/dev/null 2>&1
+frame() { xcrun simctl io "$UDID" screenshot --type=png "$1" >/dev/null 2>&1; }
+
+launch() { # args...
+  xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+  PID=$(xcrun simctl launch "$UDID" "$BUNDLE" --demo-seed "$@" | awk '{print $NF}')
+}
+
+alive() { kill -0 "$PID" 2>/dev/null || { echo "DIED on $1"; DIED=1; }; }
+
+shoot() { # name args...
+  local name=$1 i; shift
+  launch "$@"
+  # A launch screen is a flat colour and compresses to almost nothing.
+  for i in $(seq 1 30); do
+    sleep 3
+    frame "$OUT/$name.png" || continue
+    [ "$(stat -f %z "$OUT/$name.png")" -gt 150000 ] && break
+  done
+  sleep "${SETTLE:-7}"
+  frame "$OUT/$name.png"
+  alive "$name"
   echo "shot $name"
 }
 
-run_device() { # label udid
-  local label=$1 udid=$2
-  xcrun simctl boot "$udid" || true
-  xcrun simctl bootstatus "$udid" -b >/dev/null
-  xcrun simctl status_bar "$udid" override --time 17:00 --batteryState charged --batteryLevel 100 \
-    --cellularBars 4 --wifiBars 3 || true
-  xcrun simctl install "$udid" "$APP"
-  xcrun simctl ui "$udid" appearance light
-  SETTLE=30 shoot "$udid" "$label-warmup"      # the first launch writes the demo data
-  shoot "$udid" "$label-1-today"
-  shoot "$udid" "$label-2-sleep" --dial-tab 1
-  shoot "$udid" "$label-3-train" --dial-tab 2
-  shoot "$udid" "$label-4-body"  --dial-tab 3
-  shoot "$udid" "$label-5-strap" --dial-push strap
-  if [ "$label" = "max" ]; then
-    shoot "$udid" "$label-6-hrv"      --dial-tab 3 --dial-push hrv
-    shoot "$udid" "$label-7-settings" --dial-push settings
-    shoot "$udid" "$label-8-trends"   --dial-push trends
-    xcrun simctl ui "$udid" appearance dark
-    shoot "$udid" "$label-dark-1-today"
-    shoot "$udid" "$label-dark-2-sleep" --dial-tab 1
-    shoot "$udid" "$label-dark-3-train" --dial-tab 2
-    shoot "$udid" "$label-dark-4-body"  --dial-tab 3
-    shoot "$udid" "$label-dark-5-strap" --dial-push strap
-  fi
-  xcrun simctl shutdown "$udid" || true
+tabs() { # prefix extra args...
+  local p=$1; shift
+  shoot "$p-1-today" "$@"
+  shoot "$p-2-sleep" --dial-tab 1 "$@"
+  shoot "$p-3-train" --dial-tab 2 "$@"
+  shoot "$p-4-body"  --dial-tab 3 "$@"
 }
 
-xcrun simctl list devices available | grep iPhone || true
-MAX=$(pick "iPhone 18 Pro Max" || pick "iPhone 17 Pro Max" || pick "iPhone 16 Pro Max")
-SMALL=$(pick "iPhone 18" || pick "iPhone 17" || pick "iPhone 16" || pick "iPhone 16e" || true)
-run_device max "$MAX"
-[ -n "$SMALL" ] && run_device small "$SMALL"
-ls -la "$OUT"
+if [ "$SET" = small ]; then
+  UDID=$(pick "iPhone 18e" "iPhone 17e" "iPhone 16e" "iPhone 17" "iPhone 16")
+else
+  UDID=$(pick "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max")
+fi
+xcrun simctl boot "$UDID" || true
+xcrun simctl bootstatus "$UDID" -b >/dev/null
+xcrun simctl install "$UDID" "$APP"
+if [ "$SET" = dark ]; then xcrun simctl ui "$UDID" appearance dark; else xcrun simctl ui "$UDID" appearance light; fi
+
+SEED=()
+if [ "$SET" = new ]; then SEED=(--demo-days 2); fi
+SETTLE=25 shoot "$SET-0-first" ${SEED[@]+"${SEED[@]}"}   # the first launch writes the demo data
+
+case "$SET" in
+  light)
+    tabs light
+    tabs light-end --dial-bottom
+    shoot light-5-strap    --dial-push strap
+    shoot light-6-hrv      --dial-tab 3 --dial-push hrv
+    shoot light-7-workout  --dial-tab 2 --dial-push workout ;;
+  dark)
+    tabs dark
+    tabs dark-end --dial-bottom
+    shoot dark-5-strap     --dial-push strap
+    shoot dark-7-workout   --dial-tab 2 --dial-push workout ;;
+  small)
+    tabs small
+    tabs small-end --dial-bottom
+    xcrun simctl ui "$UDID" content_size accessibility-medium
+    tabs small-large ;;
+  new)
+    tabs new "${SEED[@]}"
+    tabs new-end --dial-bottom "${SEED[@]}" ;;
+  tour)
+    xcrun simctl spawn "$UDID" log stream --style compact --predicate 'eventMessage CONTAINS "DIALTOUR"' > tour.log 2>/dev/null &
+    LOGGER=$!
+    sleep 2
+    launch --dial-push tour
+    SEEN=0
+    for _ in $(seq 1 400); do
+      N=$(grep -c 'DIALTOUR [a-zA-Z]' tour.log || true)
+      if [ "$N" -gt "$SEEN" ]; then
+        SEEN=$N
+        NAME=$(grep -oE 'DIALTOUR [a-zA-Z]+' tour.log | tail -1 | awk '{print $2}')
+        [ "$NAME" = done ] && break
+        sleep 5
+        frame "$OUT/tour-$(printf %02d "$N")-$NAME.png" || true
+        alive "$NAME"
+        echo "toured $NAME"
+      fi
+      [ "$DIED" = 1 ] && break
+      sleep 1
+    done
+    kill "$LOGGER" 2>/dev/null || true
+    grep -q 'DIALTOUR done' tour.log || { echo "tour did not finish"; DIED=1; } ;;
+  *) echo "unknown set $SET" >&2; exit 1 ;;
+esac
+
+find ~/Library/Logs/DiagnosticReports -name 'NOOP*' -exec cp {} "$OUT/" \; 2>/dev/null || true
+xcrun simctl shutdown "$UDID" || true
+exit $DIED

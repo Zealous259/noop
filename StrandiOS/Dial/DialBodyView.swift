@@ -164,7 +164,7 @@ struct DialBodyView: View {
             row("brain.head.profile", "Daily breakdown", .intelligence, last: true)
         }
         .buttonStyle(DialPress())
-        .padding(.vertical, 2)
+        .padding(.vertical, -6)
         .dialCard()
     }
 
@@ -178,7 +178,7 @@ struct DialBodyView: View {
             row("waveform.path", "Rhythm", .rhythm, last: true)
         }
         .buttonStyle(DialPress())
-        .padding(.vertical, 2)
+        .padding(.vertical, -6)
         .dialCard()
     }
 

@@ -196,7 +196,7 @@ struct DialTrainView: View {
             NavigationLink(value: TabRoute.coupled) { DialRowLabel(icon: "circle.hexagongrid", title: "Effort against recovery", tint: DialWorld.effort.ink, last: true) }
         }
         .buttonStyle(DialPress())
-        .padding(.vertical, 2)
+        .padding(.vertical, -6)
         .dialCard()
     }
 }

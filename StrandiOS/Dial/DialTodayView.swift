@@ -143,7 +143,7 @@ struct DialTodayView: View {
         return NavigationLink(value: TabRoute.metric(HeroRingMetric.effort)) {
             VStack(alignment: .leading, spacing: 8) {
                 DialCardHead(icon: "figure.run", title: "Effort", tint: DialWorld.effort.ink) {
-                    Text(day.isToday ? DialEffortWords.remaining(day.effort, target: target, scale: effortScale) : "")
+                    Text(day.isToday ? DialEffortWords.short(day.effort, target: target, scale: effortScale) : "")
                 }
                 bigNumber(day.effort.map { DialEffortWords.number($0, scale: effortScale) })
                 Spacer(minLength: 0)
@@ -165,7 +165,7 @@ struct DialTodayView: View {
         NavigationLink(value: TabRoute.fullDayChart) {
             VStack(alignment: .leading, spacing: 10) {
                 DialCardHead(icon: "heart", title: "Heart rate", tint: DialWorld.body.ink) {
-                    if offset == 0 { DialLiveBeat() }
+                    DialLiveBeat(isToday: offset == 0, range: heartRange)
                 }
                 if day.bars.isEmpty {
                     Text("Your heart rate fills in as the strap syncs")
@@ -179,6 +179,11 @@ struct DialTodayView: View {
         }
         .buttonStyle(DialPress())
         .accessibilityHint("Opens the full-day heart rate timeline")
+    }
+
+    private var heartRange: String? {
+        guard let lo = day.bars.map(\.low).min(), let hi = day.bars.map(\.high).max() else { return nil }
+        return String(localized: "\(Int(lo)) to \(Int(hi))")
     }
 
     @ViewBuilder private var bodyCard: some View {
@@ -238,16 +243,21 @@ struct DialTodayView: View {
     }
 }
 
-/// The beat right now. Its own view, so a heartbeat redraws two words and not the page.
+/// The beat right now, or the day's lowest to highest when the strap is not streaming. Its own view, so a
+/// heartbeat redraws two words and not the page.
 struct DialLiveBeat: View {
     @EnvironmentObject private var live: LiveState
+    let isToday: Bool
+    let range: String?
     var body: some View {
-        if live.connected, let hr = live.heartRate, hr > 0 {
+        if isToday, live.connected, let hr = live.heartRate, hr > 0 {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(verbatim: "\(hr)").font(.title2.bold()).foregroundStyle(DialInk.ink).monospacedDigit()
                     .contentTransition(.numericText()).animation(.snappy, value: hr)
                 Text("now")
             }
+        } else if let range {
+            Text(range).monospacedDigit()
         }
     }
 }
@@ -262,6 +272,14 @@ enum DialEffortWords {
     static func band(_ t: ClosedRange<Double>, scale: EffortScale) -> String {
         let lo = UnitFormatter.effortValue(t.lowerBound, scale: scale), hi = UnitFormatter.effortValue(t.upperBound, scale: scale)
         return String(localized: "\(Int(lo.rounded())) to \(Int(hi.rounded()))")
+    }
+
+    /// The same answer as `remaining`, short enough for half a phone's width: "13 over".
+    static func short(_ effort: Double?, target: ClosedRange<Double>?, scale: EffortScale) -> String {
+        guard let target, let effort, case .above = DialLogic.effortState(effort, target: target) else {
+            return remaining(effort, target: target, scale: scale)
+        }
+        return String(localized: "\(number(effort - target.upperBound, scale: scale)) over")
     }
 
     static func remaining(_ effort: Double?, target: ClosedRange<Double>?, scale: EffortScale) -> String {

@@ -367,6 +367,17 @@ extension SleepModel {
         mean(days.compactMap { $0[keyPath: key] }.filter { $0 > 0 })
     }
 
+    /// A night's efficiency in percent: the stored session value, else asleep over time in bed. One rule for
+    /// every screen that prints it.
+    static func efficiencyPct(_ night: Night, today: DailyMetric?) -> Double? {
+        if let stored = night.session.efficiency ?? today?.efficiency {
+            return stored <= 1.0 ? stored * 100 : stored
+        }
+        let bed = night.timeInBed
+        guard bed > 0 else { return nil }
+        return Swift.min(100, night.stages.asleep / bed * 100)
+    }
+
     /// The personal sleep need (minutes): mean asleep, but never below a 7.5h floor so
     /// debt/performance read sensibly even for a chronically short sleeper.
     static func sleepNeedMin(days: [DailyMetric]) -> Double {

@@ -91,7 +91,8 @@ final class DialDayModel: ObservableObject {
         d.effort = StrainScorer.effectiveEffort(live: live, stored: row?.strain)
 
         async let restA = repo.exploreSeries(key: "sleep_performance", source: "my-whoop")
-        async let bucketsA = repo.hrBuckets(from: d.midnight, to: calendarTo, bucketSeconds: 300)
+        let midnight = d.midnight
+        async let bucketsA = repo.hrBuckets(from: midnight, to: calendarTo, bucketSeconds: 300)
         async let workoutsA = repo.workoutRows()
         async let overCountA = repo.exploreSeries(key: "hrv_rr_overcount", source: "my-whoop", days: 14)
 

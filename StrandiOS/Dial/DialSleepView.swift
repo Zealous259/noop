@@ -43,8 +43,8 @@ struct DialSleepView: View {
         let rest = model.day.rest
         var parts: [String] = []
         if let t = DialLogic.duration(minutes: night?.stages.asleep) { parts.append(t) }
-        if let night, night.stages.total > 0 {
-            parts.append(String(localized: "\(Int((night.stages.asleep / night.stages.total * 100).rounded()))% efficient"))
+        if let night, let pct = SleepModel.efficiencyPct(night, today: repo.today) {
+            parts.append(String(localized: "\(Int(pct.rounded()))% efficient"))
         }
         return DialReading(score: rest, text: rest.map { String(Int($0.rounded())) } ?? "··",
                            label: String(localized: "Rest"),
@@ -176,7 +176,7 @@ struct DialSleepView: View {
             NavigationLink(value: DialRoute.screen(.breathe)) { DialRowLabel(icon: "wind", title: "Breathe", tint: DialWorld.rest.ink, last: true) }
         }
         .buttonStyle(DialPress())
-        .padding(.vertical, 2)
+        .padding(.vertical, -6)
         .dialCard(padding: 16)
     }
 }

@@ -81,7 +81,7 @@ struct DialStrapView: View {
     private func group<V: View>(@ViewBuilder _ rows: () -> V) -> some View {
         VStack(spacing: 0) { rows() }
             .buttonStyle(DialPress())
-            .padding(.vertical, 2)
+            .padding(.vertical, -6)
             .dialCard()
     }
 
@@ -114,20 +114,27 @@ private struct DialStrapHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .lastTextBaseline) {
-                Text(battery.map { "\(Int($0.rounded()))%" } ?? "··")
-                    .font(.system(size: 56, weight: .bold)).tracking(-2).monospacedDigit()
-                Spacer()
-                if live.charging == true, live.connected { Image(systemName: "bolt.fill").font(.title2) }
-            }
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.18))
-                    Capsule().fill(.white).frame(width: battery.map { max(10, g.size.width * $0 / 100) } ?? 0)
+            if let battery {
+                HStack(alignment: .lastTextBaseline) {
+                    Text(verbatim: "\(Int(battery.rounded()))%")
+                        .font(.system(size: 56, weight: .bold)).tracking(-2).monospacedDigit()
+                    Spacer()
+                    if live.charging == true { Image(systemName: "bolt.fill").font(.title2) }
                 }
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.18))
+                        Capsule().fill(.white).frame(width: max(10, g.size.width * battery / 100))
+                    }
+                }
+                .frame(height: 10)
+                .accessibilityHidden(true)
+            } else {
+                // No link, or no reading yet: the state itself is the headline, never a stale number.
+                Image(systemName: live.connected ? "applewatch.side.right" : "applewatch.slash")
+                    .font(.system(size: 40, weight: .medium))
+                    .accessibilityHidden(true)
             }
-            .frame(height: 10)
-            .accessibilityHidden(true)
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(live.connectionStatusLabel).font(.headline)

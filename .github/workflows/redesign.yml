@@ -17,7 +17,7 @@ concurrency:
 jobs:
   # All three jobs use the Intel pools: the Apple silicon one can be full for longer than GitHub lets a job
   # wait, and it then fails without ever starting.
-  screens:
+  sim:
     runs-on: macos-26-intel
     timeout-minutes: 110
     steps:
@@ -34,15 +34,41 @@ jobs:
       - name: Errors
         if: failure()
         run: grep -E "error:" build.log | sort -u | head -80 || true
-      - name: Screenshots
-        run: Tools/dial-screenshots.sh build/dd shots
+      - name: Keep the app and the log
+        if: always()
+        run: |
+          APP=$(find build/dd/Build/Products/Debug-iphonesimulator -maxdepth 1 -name '*.app' -type d 2>/dev/null | head -1)
+          if [ -n "$APP" ]; then ditto -c -k --keepParent "$APP" sim-app.zip; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots
+          name: sim
           path: |
-            shots
+            sim-app.zip
             build.log
+          if-no-files-found: error
+
+  shots:
+    needs: sim
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [light, dark, small, new, tour]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: sim }
+      - name: Screenshots
+        run: |
+          mkdir -p app && ditto -x -k sim-app.zip app
+          Tools/dial-screenshots.sh "$(find app -maxdepth 1 -name '*.app' -type d | head -1)" shots ${{ matrix.set }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.set }}
+          path: shots
           if-no-files-found: warn
 
   tests:
