@@ -151,8 +151,7 @@ private struct DialStrapHeader: View {
         }
         .foregroundStyle(.white)
         .padding(20)
-        .background(DialWorld.strap.stage, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .shadow(color: .black.opacity(0.18), radius: 14, y: 10)
+        .dialLift(RoundedRectangle(cornerRadius: 30, style: .continuous), DialWorld.strap.stage, shade: 0.18, radius: 14, drop: 10)
         .padding(.top, 8)
         .accessibilityElement(children: .contain)
     }

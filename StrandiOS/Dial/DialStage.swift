@@ -309,8 +309,7 @@ struct DialActionLabel: View {
         .lineLimit(1)
         .padding(.horizontal, 18)
         .frame(minHeight: 52)
-        .background(.white, in: Capsule())
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 8)
+        .dialLift(Capsule(), Color.white, shade: 0.25, radius: 10, drop: 8)
         .fixedSize()
     }
 }

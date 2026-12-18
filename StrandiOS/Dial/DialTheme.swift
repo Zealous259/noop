@@ -111,8 +111,14 @@ extension View {
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(DialInk.card, in: RoundedRectangle(cornerRadius: DialMetric.cardRadius, style: .continuous))
-            .shadow(color: .black.opacity(0.10), radius: 12, x: 0, y: 8)
+            .dialLift(RoundedRectangle(cornerRadius: DialMetric.cardRadius, style: .continuous), DialInk.card,
+                      shade: 0.10, radius: 12, drop: 8)
+    }
+
+    /// A filled shape behind the content that casts the shadow on its own. A shadow put on the whole card is
+    /// also cast by every word and chart in it, which leaves grey smudges on the white.
+    func dialLift<S: Shape, F: ShapeStyle>(_ shape: S, _ fill: F, shade: Double, radius: CGFloat, drop: CGFloat) -> some View {
+        background { shape.fill(fill).shadow(color: .black.opacity(shade), radius: radius, y: drop) }
     }
 }
 

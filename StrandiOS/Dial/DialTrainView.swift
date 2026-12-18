@@ -104,8 +104,7 @@ struct DialTrainView: View {
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(DialInk.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: .black.opacity(0.10), radius: 12, y: 8)
+            .dialLift(RoundedRectangle(cornerRadius: 22, style: .continuous), DialInk.card, shade: 0.10, radius: 12, drop: 8)
         }
         .buttonStyle(DialPress())
     }
