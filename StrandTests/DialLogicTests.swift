@@ -108,6 +108,23 @@ final class DialLogicTests: XCTestCase {
 
     // MARK: Vitals and text
 
+    func testAnOlderDayShowsItsOwnVitals() throws {
+        let days = (1...20).map { i in
+            DailyMetric(day: String(format: "2026-12-%02d", i), totalSleepMin: 430, efficiency: 90, deepMin: 80,
+                        remMin: 100, lightMin: 250, disturbances: 4, restingHr: 50 + i, avgHrv: Double(60 + i),
+                        recovery: 60, strain: 40, exerciseCount: 0, spo2Pct: 97, skinTempDevC: 0, respRateBpm: 14)
+        }
+        let rows = days.map { SourcedDailyMetric(metric: $0, source: .localCache) }
+        let noon = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 12)))
+        let read = BodyVitalSigns.readings(sourceRows: DialLogic.vitalRows(rows, through: "2026-12-12"),
+                                           temperatureUnit: .celsius, now: noon)
+        let hrv = try XCTUnwrap(read.first { $0.key == "hrv" })
+        XCTAssertEqual(hrv.value, 72)
+        XCTAssertEqual(hrv.day, "2026-12-12")
+        XCTAssertEqual(hrv.sparkline?.last, 72)
+        XCTAssertEqual(read.first { $0.key == "rhr" }?.value, 62)
+    }
+
     func testDirectionNeedsEnoughNightsToCompareWith() {
         XCTAssertNil(DialLogic.isAboveUsual(value: 60, recent: [50, 50, 60]))
         XCTAssertEqual(DialLogic.isAboveUsual(value: 60, recent: [50, 50, 50, 60]), true)

@@ -126,10 +126,12 @@ final class DialDayModel: ObservableObject {
             let pts = await repo.exploreSeries(key: "spo2_candidate", source: "my-whoop", days: 14)
             spo2 = Dictionary(pts.map { ($0.day, $0.value) }, uniquingKeysWith: { a, _ in a })
         }
+        spo2 = spo2.filter { $0.key <= key }
         let overCount = await overCountA
         d.vitals = BodyVitalSigns.readings(
-            sourceRows: repo.vitalMetricRows,
+            sourceRows: DialLogic.vitalRows(repo.vitalMetricRows, through: key),
             temperatureUnit: Self.temperatureUnit,
+            now: isToday ? Date() : start.addingTimeInterval(12 * 3600),
             spo2CandidateByDay: spo2,
             hrvOverCountByDay: Dictionary(overCount.map { ($0.day, $0.value) }, uniquingKeysWith: { a, _ in a }),
             skinTempPreferred: SkinTempDisplay.Kind(rawValue: UserDefaults.standard.string(forKey: UnitPrefs.skinTempDisplayKey) ?? "") ?? .absolute)

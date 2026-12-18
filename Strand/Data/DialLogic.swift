@@ -136,6 +136,12 @@ enum DialLogic {
 
     // MARK: Vitals
 
+    /// The nights a day could know about: its own and the ones before it. Without this an older day shows
+    /// the newest night's vitals under its own name.
+    static func vitalRows(_ rows: [SourcedDailyMetric], through day: String) -> [SourcedDailyMetric] {
+        rows.filter { $0.metric.day <= day }
+    }
+
     /// Which way an off-range vital is off, read against its own recent nights. Nil when there is
     /// nothing to compare with, so the caller says "outside your range" instead of guessing.
     static func isAboveUsual(value: Double, recent: [Double]) -> Bool? {
