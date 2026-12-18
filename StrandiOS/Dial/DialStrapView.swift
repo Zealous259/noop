@@ -9,6 +9,9 @@ import StrandAnalytics
 /// pop back to its root.
 enum DialRoute: Hashable {
     case strap
+    case settings
+    /// One page of settings, and the setting on it the search led to.
+    case setting(DialSettingsPage, mark: DialSetting? = nil)
     case trends
     case workout(start: Int, sport: String, source: String)
     case screen(MoreDestination)
@@ -21,6 +24,8 @@ extension View {
             Group {
                 switch route {
                 case .strap:   DialStrapView()
+                case .settings: DialSettingsView()
+                case .setting(let page, let mark): DialSettingHost(page: page, mark: mark)
                 case .trends:  TrendsView()
                 case .workout(let start, let sport, let source): DialWorkoutHost(start: start, sport: sport, source: source)
                 case .screen(let d): d.destination
@@ -33,41 +38,23 @@ extension View {
     }
 }
 
-/// Everything that is not about today: the strap, where data comes from and goes, and the app itself.
+/// The strap: how it is doing, what it is told to do, and the way to everything else.
 struct DialStrapView: View {
-    @AppStorage(DialDesign.key) private var dialDesign = true
-
     var body: some View {
         ScrollView {
             VStack(spacing: DialMetric.gap) {
                 DialStrapHeader()
-                group {
+                DialRows {
                     DialDevicesRow()
-                    link("alarm", "Alarms", .alarms)
-                    link("wand.and.stars", "Automations and buzzes", .automations)
-                    link("battery.25percent", "Power saving", .powerSaving, last: true)
+                    DialPageRow(page: .connection, last: true)
                 }
-                group {
-                    link("heart", "Apple Health", .appleHealth)
-                    link("square.and.arrow.down", "Import and sources", .dataSources)
-                    link("externaldrive.badge.icloud", "Backup", .backupSync)
-                    link("square.stack.3d.up", "All devices together", .fusedRecord)
-                    link("figure.walk.motion", "Mi Band", .miBand)
-                    link("square.and.arrow.up", "Shortcuts export", .shortcutsExport)
-                    link("mic", "Siri and Shortcuts", .siriShortcuts, last: true)
+                DialRows {
+                    DialPageRow(page: .alarms)
+                    DialPageRow(page: .automations)
+                    DialPageRow(page: .power, last: true)
                 }
-                group {
-                    link("gearshape", "Settings", .settings)
-                    link("list.bullet.rectangle", "What NOOP can and cannot read", .noopLimitations)
-                    link("stethoscope", "Test Centre", .testCentre)
-                    Toggle(isOn: $dialDesign) {
-                        HStack(spacing: 13) {
-                            Image(systemName: "dial.medium").font(.system(size: 17, weight: .medium)).foregroundStyle(DialInk.quiet).frame(width: 26)
-                            Text("New design").font(.body).foregroundStyle(DialInk.ink)
-                        }
-                    }
-                    .tint(DialWorld.charge.ink)
-                    .frame(minHeight: 50)
+                DialRows {
+                    NavigationLink(value: DialRoute.settings) { DialRowLabel(icon: "gearshape", title: "All settings", last: true) }
                 }
             }
             .padding(.horizontal, DialMetric.side)
@@ -78,21 +65,10 @@ struct DialStrapView: View {
         .navigationTitle("Strap")
     }
 
-    private func group<V: View>(@ViewBuilder _ rows: () -> V) -> some View {
-        VStack(spacing: 0) { rows() }
-            .buttonStyle(DialPress())
-            .padding(.vertical, -6)
-            .dialCard()
-    }
-
-    private func link(_ icon: String, _ title: LocalizedStringKey, _ to: MoreDestination, last: Bool = false) -> some View {
-        NavigationLink(value: DialRoute.screen(to)) { DialRowLabel(icon: icon, title: title, last: last) }
-    }
-
 }
 
 /// Devices keeps its own sheet, opened through the router like everywhere else in the app.
-private struct DialDevicesRow: View {
+struct DialDevicesRow: View {
     @EnvironmentObject private var router: NavRouter
     var body: some View {
         Button { router.openDevices() } label: { DialRowLabel(icon: "applewatch.side.right", title: "Devices") }

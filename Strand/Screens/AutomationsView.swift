@@ -47,7 +47,19 @@ struct AutomationsView: View {
     @AppStorage(HapticPrefs.liveSession) private var liveSessionHaptic = true
     @AppStorage(HapticPrefs.workout) private var workoutHaptic = true
 
-    var body: some View {
+    /// True on the dial design's settings pages, which lay the same settings out their own way.
+    private let dial: Bool
+    init(dial: Bool = false) { self.dial = dial }
+
+    @ViewBuilder var body: some View {
+        #if os(iOS)
+        if dial { dialCards } else { classic }
+        #else
+        classic
+        #endif
+    }
+
+    private var classic: some View {
         ScreenScaffold(title: "Automations",
                        subtitle: "Make the strap do things: tap to act, walk away to lock, train by feel.",
                        // PERF: the cards are direct children of the scaffold column, so the LazyVStack
@@ -576,3 +588,143 @@ private struct ToggleRow: View {
         .frame(minHeight: 42).padding(.vertical, 4)
     }
 }
+
+#if os(iOS)
+// MARK: - The dial design's automations page
+//
+// The same switches, with the same side effects, as the cards above. What it is built from is in
+// StrandiOS/Dial/DialSettingsKit.swift.
+
+extension AutomationsView {
+    fileprivate var dialCards: some View {
+        VStack(spacing: DialMetric.gap) {
+            DialSetCard { DialSwitch(.wrist, $wristAlertsMaster) }
+            dialTap
+            dialBuzzes
+            dialWear
+            dialCoaching
+            dialSitting
+            dialHealth
+            dialHeadsUps
+        }
+    }
+
+    private var dialTap: some View {
+        DialSetCard("Double-tap", icon: "hand.tap") {
+            DialPick(.tap, $behavior.doubleTapAction, doubleTapOptions.map { (value: $0, name: $0.label) })
+            if behavior.doubleTapAction == .runShortcut {
+                DialField(.tapshortcut, $behavior.doubleTapShortcut, hint: String(localized: "Name"))
+            }
+            if behavior.doubleTapAction != .none {
+                DialDo(.testTap, "play") { model.runMacAction(behavior.doubleTapAction, shortcut: behavior.doubleTapShortcut) }
+            }
+            if !model.moments.isEmpty {
+                DialSet(plain: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Recent moments").font(.body).foregroundStyle(DialInk.ink)
+                            Spacer(minLength: 8)
+                            Button("Clear") {
+                                model.moments.removeAll()
+                                UserDefaults.standard.removeObject(forKey: "moments")
+                            }
+                            .font(.subheadline.weight(.semibold)).tint(DialWorld.charge.ink)
+                        }
+                        ForEach(Array(model.moments.suffix(5).reversed().enumerated()), id: \.offset) { _, at in
+                            Text(verbatim: Self.momentFormatter.string(from: at)).font(.subheadline).foregroundStyle(DialInk.quiet).monospacedDigit()
+                        }
+                    }
+                    .padding(.vertical, 12)
+                })
+            }
+        }
+    }
+
+    private var dialBuzzes: some View {
+        DialSetCard("Buzzes", icon: "waveform.path", blurb: DialBlurb.buzzes) {
+            DialSwitch(.hbreathe, $breathingHaptic)
+            DialSwitch(.hinterval, $intervalsHaptic)
+            DialSwitch(.hlive, $liveSessionHaptic)
+            DialSwitch(.hworkout, $workoutHaptic)
+        }
+    }
+
+    private var dialWear: some View {
+        DialSetCard("On and off the wrist", icon: "applewatch.side.right") {
+            DialField(.offshortcut, $behavior.wristOffShortcut, hint: String(localized: "Shortcut"))
+            DialField(.onshortcut, $behavior.wristOnShortcut, hint: String(localized: "Shortcut"))
+        }
+    }
+
+    private var dialCoaching: some View {
+        DialSetCard("Coaching by feel", icon: "bolt.heart") {
+            DialSwitch(.zonecoach, $behavior.zoneCoaching)
+            DialSwitch(.stresscheck, $behavior.stressCheckIn)
+            if behavior.stressCheckIn {
+                DialSwitch(.nudge, $behavior.stressAutoNudge)
+                DialSwitch(.quiethours, $behavior.stressQuietHours)
+                DialSwitch(.resonance, $behavior.stressUseResonancePace)
+            }
+        }
+    }
+
+    private var dialSitting: some View {
+        DialSetCard("Sitting too long", icon: "timer") {
+            DialSwitch(.sit, $inactivity.enabled)
+            if inactivity.enabled {
+                if !wristAlertsMaster { DialWarning(String(localized: "Wrist alerts are off, so this can't buzz yet. The switch is at the top of this page.")) }
+                DialStep(.sitfor, value: String(localized: "\(inactivity.thresholdMinutes) min"), DialStep.through($inactivity.thresholdMinutes, by: 15, 15...120))
+                DialStep(.sitagain, value: String(localized: "\(inactivity.reNudgeMinutes) min"), DialStep.through($inactivity.reNudgeMinutes, by: 15, 15...120))
+                DialStep(.sitbuzz, value: "\(inactivity.buzzLoops)×", DialStep.through($inactivity.buzzLoops, by: 1, 1...4))
+                DialSwitch(.sithours, $inactivity.activeHoursEnabled)
+                if inactivity.activeHoursEnabled {
+                    DialTime(.sitfrom, $inactivity.activeStartMinutes)
+                    DialTime(.sitto, $inactivity.activeEndMinutes)
+                }
+            }
+        }
+    }
+
+    private var dialHealth: some View {
+        DialSetCard("Health", icon: "heart") {
+            DialSwitch(.illness, $behavior.illnessWatch).onChange(of: behavior.illnessWatch) { _, on in
+                model.reevaluateIllness()
+                if on { IllnessNotifier.requestAuthorization() }
+            }
+            if cycleOptInApplies {
+                DialSwitch(.cycleshow, Binding(get: { !cycleHidden }, set: { show in
+                    cycleHidden = !show
+                    if !show {
+                        cycleAwareness = false
+                        model.cycleAwarenessEnabled = false
+                        Task { await model.refreshV5Signals() }
+                    }
+                }))
+                if !cycleHidden {
+                    DialSwitch(.cycle, $cycleAwareness).onChange(of: cycleAwareness) { _, on in
+                        model.cycleAwarenessEnabled = on
+                        Task { await model.refreshV5Signals() }
+                    }
+                }
+            }
+            DialSwitch(.rhythm, $rhythmEnabled)
+            if rhythmEnabled { DialDo(.openRhythm, "waveform.path", opens: true) { router.openRhythm() } }
+        }
+    }
+
+    private var dialHeadsUps: some View {
+        DialSetCard("Heads-ups", icon: "bell") {
+            DialSwitch(.lowbattery, $behavior.batteryAlerts).onChange(of: behavior.batteryAlerts) { _, on in
+                if on { BatteryNotifier.requestAuthorization() }
+            }
+            if behavior.batteryAlerts { DialSwitch(.runtime, $behavior.batteryPredictiveAlerts) }
+            DialSwitch(.target, $behavior.strainTargetNudge).onChange(of: behavior.strainTargetNudge) { _, on in
+                guard on else { return }
+                StrainTargetNotifier.requestAuthorization()
+                // Today's target may already be reached; nothing else would look again until the next sync.
+                model.evaluateStrainTarget()
+            }
+        }
+    }
+}
+#endif

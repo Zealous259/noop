@@ -32,6 +32,10 @@ final class DialDayModel: ObservableObject {
         var workouts: [WorkoutRow] = []
         var recentWorkouts: [WorkoutRow] = []
         var vitals: [BodyVitalReading] = []
+        /// Every other metric with a value that day, in card order. Only Today asks for them.
+        var figures: [DialFigure] = []
+        /// Metrics that have never had a value.
+        var missing: [String] = []
     }
 
     @Published private(set) var day = Day()
@@ -48,7 +52,7 @@ final class DialDayModel: ObservableObject {
         }
     }
 
-    func load(repo: Repository, profile: ProfileStore, offset: Int, mode: DayCycleMode) async {
+    func load(repo: Repository, profile: ProfileStore, offset: Int, mode: DayCycleMode, figures: Bool = false) async {
         // Before the store's first read there is nothing to tell apart from an empty one. That read bumps
         // `refreshSeq`, which every tab keys its load on, so this runs again the moment it is done.
         guard repo.loaded else { return }
@@ -116,7 +120,8 @@ final class DialDayModel: ObservableObject {
         d.rest = TodayView.freshRestScore(todayValue: rest.last(where: { $0.day == key })?.value,
                                           lastDay: rest.last?.day, lastValue: rest.last?.value,
                                           isTodaySelected: isToday, todayKey: key)
-        d.bars = DialLogic.heartBars(await bucketsA)
+        let buckets = await bucketsA
+        d.bars = DialLogic.heartBars(buckets)
         let allWorkouts = await workoutsA
         d.workouts = allWorkouts.filter { $0.startTs >= from && $0.startTs < to }
         d.recentWorkouts = allWorkouts
@@ -148,9 +153,63 @@ final class DialDayModel: ObservableObject {
 
         // A slower, older request must not overwrite a newer day.
         guard mine == generation else { return }
+        if figures {
+            // The first time, the day shows at once and the other metrics join it; after that both change together.
+            if !loaded { day = d; loaded = true }
+            var r = DialMeasures.Records(key: key, isToday: isToday, row: row, night: d.night, imported: repo.importedSleep,
+                                         buckets: buckets, workouts: d.workouts)
+            r.days = repo.days.filter { $0.day <= key }
+            r.sleeps = repo.sleeps.filter { Self.wakeDay($0) <= key }
+            // The ledger looks back fourteen nights, so only their naps are decoded.
+            r.naps = SleepModel.napSleepMinutesByDay(navDays: Array(groups.filter { ($0.first.map(Self.wakeDay) ?? "") <= key }.prefix(15)),
+                                                     habitualMidsleepSec: midsleep)
+            guard await fill(&d, r, repo: repo, profile: profile), mine == generation else { return }
+        } else if let kept = Self.latestToday, kept.key == key {
+            d.figures = kept.figures
+            d.missing = kept.missing
+        }
         day = d
         loaded = true
         if d.isToday { Self.latestToday = d }
+    }
+
+    /// Every metric of the day. False when the read was cancelled half way, so nothing half filled is shown.
+    private func fill(_ d: inout Day, _ records: DialMeasures.Records, repo: Repository, profile: ProfileStore) async -> Bool {
+        var r = records, notes: [String: String] = [:]
+        // One shared scan per data change, the one the Metric Explorer uses.
+        guard let series = await repo.exploreAllSeries() else { return false }
+        let apple = await repo.appleDailyRows(days: d.offset + 92)
+        r.zones = await Self.zoneMinutes(d.workouts, repo: repo, profile: profile)
+        r.stress = (series["my-whoop:stress"] ?? []).filter { $0.day <= d.key }
+        if UserDefaults.standard.bool(forKey: HydrationStore.enabledKey) {
+            r.water = HydrationGoal.litres(fromML: await repo.hydrationTotal(day: d.key))
+            let goal = String(format: "%.1f", HydrationGoal.litres(fromML: Double(repo.hydrationGoalML(profileSex: profile.sex))))
+            notes["water"] = String(localized: "of \(goal) L")
+        }
+        d.figures = DialMeasures.figures(day: d.key, own: DialMeasures.own(r), series: series, apple: apple, notes: notes)
+        let shown = Set(d.vitals.filter { $0.value != nil }.map(\.dialMetricKey))
+        d.missing = DialMeasures.missing(d.figures, shown: shown, series: series)
+        return true
+    }
+
+    private static func wakeDay(_ s: CachedSleepSession) -> String {
+        Repository.localDayKey(Date(timeIntervalSince1970: TimeInterval(s.endTs)))
+    }
+
+    /// Minutes in zones 1 to 5 over some sessions: the split a session was imported with, else its own heart
+    /// rate sorted into the person's zones, which is the rule the workout page follows.
+    static func zoneMinutes(_ rows: [WorkoutRow], repo: Repository, profile: ProfileStore) async -> [Double] {
+        var sum = [Double](repeating: 0, count: 5)
+        for row in rows {
+            let minutes: [Double]?
+            if let pct = WorkoutZones.percents(row.zonesJSON) {
+                minutes = pct.map { $0 / 100 * DialMeasures.minutes(row) }
+            } else {
+                minutes = await repo.workoutZoneMinutes(from: row.startTs, to: row.endTs, zoneSet: profile.hrZoneSet, source: row.source)
+            }
+            for (i, m) in (minutes ?? []).prefix(5).enumerated() { sum[i] += m }
+        }
+        return sum
     }
 
     static var temperatureUnit: TemperatureUnit {

@@ -20,7 +20,19 @@ struct PowerSavingView: View {
     @AppStorage(PuffinExperiment.pauseHrvDisabledKey) private var pauseHrvDisabled = false
     @AppStorage(PuffinExperiment.lowRefreshKey) private var lowRefreshEnabled = false
 
-    var body: some View {
+    /// True on the dial design's settings pages, which lay the same settings out their own way.
+    private let dial: Bool
+    init(dial: Bool = false) { self.dial = dial }
+
+    @ViewBuilder var body: some View {
+        #if os(iOS)
+        if dial { dialCards } else { classic }
+        #else
+        classic
+        #endif
+    }
+
+    private var classic: some View {
         ScreenScaffold(title: "Power saving",
                        subtitle: "Ease the load on your strap when its battery is running low.") {
             VStack(alignment: .leading, spacing: NoopMetrics.sectionSpacing) {
@@ -110,3 +122,23 @@ struct PowerSavingView: View {
             .padding(.vertical, 4)
     }
 }
+
+#if os(iOS)
+// MARK: - The dial design's power page
+
+extension PowerSavingView {
+    fileprivate var dialCards: some View {
+        DialSetCard(blurb: DialBlurb.power) {
+            DialSwitch(.power, $powerSavingEnabled).onChange(of: powerSavingEnabled) { _, _ in model.applyPowerSaving() }
+            if powerSavingEnabled {
+                DialSlide(.powerat, value: "\(powerSavingPct)%", Binding(get: { Double(powerSavingPct) }, set: { powerSavingPct = Int($0) }),
+                          10...35, step: 5) { model.applyPowerSaving() }
+                // Stored the other way round, so that unset means on.
+                DialSwitch(.pausehrv, Binding(get: { !pauseHrvDisabled }, set: { pauseHrvDisabled = !$0 }))
+                    .onChange(of: pauseHrvDisabled) { _, _ in model.applyPowerSaving() }
+                DialSwitch(.lowrefresh, $lowRefreshEnabled).onChange(of: lowRefreshEnabled) { _, _ in model.applyPowerSaving() }
+            }
+        }
+    }
+}
+#endif

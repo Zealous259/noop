@@ -10,7 +10,15 @@ import StrandDesign
 /// do exactly that: tip the user on the spoken phrase and deep-link into the Shortcuts app, scoped to
 /// this app automatically.
 struct SiriShortcutsSettingsView: View {
-    var body: some View {
+    /// True on the dial design's settings pages, which lay the same settings out their own way.
+    private let dial: Bool
+    init(dial: Bool = false) { self.dial = dial }
+
+    @ViewBuilder var body: some View {
+        if dial { dialCards } else { classic }
+    }
+
+    private var classic: some View {
         ScreenScaffold(title: "Siri & Shortcuts",
                        subtitle: "Run NOOP actions hands-free.") {
             tips
@@ -64,3 +72,28 @@ struct SiriShortcutsSettingsView: View {
     }
 }
 #endif
+
+// MARK: - The dial design's page
+
+extension SiriShortcutsSettingsView {
+    fileprivate var dialCards: some View {
+        DialSetCard("Siri", icon: "mic") {
+            DialSet(plain: {
+                VStack(alignment: .leading, spacing: 12) {
+                    DialNote(DialBlurb.ready)
+                    SiriTipView(intent: SyncStrapIntent(), isVisible: .constant(true))
+                    SiriTipView(intent: BuzzStrapIntent(), isVisible: .constant(true))
+                    SiriTipView(intent: MarkMomentIntent(), isVisible: .constant(true))
+                }
+                .padding(.vertical, 12)
+            })
+            DialSet(plain: {
+                VStack(alignment: .leading, spacing: 12) {
+                    DialNote(DialBlurb.build)
+                    ShortcutsLink()
+                }
+                .padding(.vertical, 12)
+            })
+        }
+    }
+}

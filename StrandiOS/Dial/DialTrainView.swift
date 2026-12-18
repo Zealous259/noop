@@ -63,21 +63,8 @@ struct DialTrainView: View {
         await model.load(repo: repo, profile: profile, offset: 0, mode: DayCycleMode.persisted(dayCycleRaw))
         load = Array(TrainingLoadEngine.evaluate(days: repo.days.map { .init(day: $0.day, load: $0.strain) }).points.suffix(42))
 
-        // Seven days of zones: the split a session was imported with, else its own heart rate sorted into
-        // the person's zones, which is the rule the workout page follows.
         let since = Int(Date().addingTimeInterval(-7 * 86_400).timeIntervalSince1970)
-        var sum = [Double](repeating: 0, count: 5)
-        for row in model.day.recentWorkouts where row.startTs >= since {
-            let minutes: [Double]?
-            if let pct = WorkoutZones.percents(row.zonesJSON) {
-                let length = (row.durationS ?? Double(max(0, row.endTs - row.startTs))) / 60
-                minutes = pct.map { $0 / 100 * length }
-            } else {
-                minutes = await repo.workoutZoneMinutes(from: row.startTs, to: row.endTs, zoneSet: profile.hrZoneSet, source: row.source)
-            }
-            for (i, m) in (minutes ?? []).prefix(5).enumerated() { sum[i] += m }
-        }
-        zones = sum
+        zones = await DialDayModel.zoneMinutes(model.day.recentWorkouts.filter { $0.startTs >= since }, repo: repo, profile: profile)
     }
 
     private func refresh() async {

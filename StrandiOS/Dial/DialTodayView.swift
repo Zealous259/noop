@@ -12,6 +12,9 @@ struct DialTodayView: View {
     @EnvironmentObject private var ble: BLEManager
     @AppStorage(DayCycleMode.storageKey) private var dayCycleRaw = DayCycleMode.sleepOnset.rawValue
     @AppStorage(UnitPrefs.effortScaleKey) private var effortScaleRaw = EffortScale.hundred.rawValue
+    @AppStorage(UnitPrefs.systemKey) private var systemRaw = UnitSystem.metric.rawValue
+    @AppStorage(UnitPrefs.temperatureKey) private var temperatureRaw = ""
+    @AppStorage(HydrationStore.enabledKey) private var hydrationEnabled = false
     @StateObject private var model = DialDayModel()
     @State private var offset = 0
     @State private var picking = false
@@ -42,9 +45,10 @@ struct DialTodayView: View {
                 JournalReminderCard()
                 AutoWorkoutCard()
             }
+            if model.loaded { DialFigureCards(figures: day.figures, missing: day.isToday ? day.missing : []) }
         }
         .sensoryFeedback(.selection, trigger: offset)
-        .task(id: "\(repo.refreshSeq)-\(offset)-\(dayCycleRaw)") { await load() }
+        .task(id: "\(repo.refreshSeq)-\(offset)-\(dayCycleRaw)-\(hydrationEnabled)") { await load() }
     }
 
     // MARK: Stage
@@ -123,7 +127,7 @@ struct DialTodayView: View {
     }
 
     private func load() async {
-        await model.load(repo: repo, profile: profile, offset: offset, mode: DayCycleMode.persisted(dayCycleRaw))
+        await model.load(repo: repo, profile: profile, offset: offset, mode: DayCycleMode.persisted(dayCycleRaw), figures: true)
     }
 
     private func refresh() async {
@@ -178,38 +182,57 @@ struct DialTodayView: View {
     }
 
     private var heartCard: some View {
-        NavigationLink(value: TabRoute.fullDayChart) {
-            VStack(alignment: .leading, spacing: 10) {
-                DialCardHead(icon: "heart", title: "Heart rate", tint: DialWorld.body.ink) {
-                    DialLiveBeat(isToday: day.isToday, range: heartRange)
+        VStack(alignment: .leading, spacing: 14) {
+            NavigationLink(value: TabRoute.fullDayChart) {
+                VStack(alignment: .leading, spacing: 10) {
+                    DialCardHead(icon: "heart", title: "Heart rate", tint: DialWorld.body.ink) { DialLiveBeat(isToday: day.isToday) }
+                    if !model.loaded {
+                        DialLoading()
+                    } else if day.bars.isEmpty {
+                        Text(day.isToday ? "Your heart rate fills in as the strap syncs" : "No heart rate that day")
+                            .font(.subheadline).foregroundStyle(DialInk.quiet)
+                            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                    } else {
+                        DialHeartStrip(bars: day.bars, dayStart: day.midnight, workouts: day.workouts.map { $0.startTs...max($0.startTs, $0.endTs) })
+                    }
                 }
-                if !model.loaded {
-                    DialLoading()
-                } else if day.bars.isEmpty {
-                    Text(day.isToday ? "Your heart rate fills in as the strap syncs" : "No heart rate that day")
-                        .font(.subheadline).foregroundStyle(DialInk.quiet)
-                        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-                } else {
-                    DialHeartStrip(bars: day.bars, dayStart: day.midnight, workouts: day.workouts.map { $0.startTs...max($0.startTs, $0.endTs) })
-                }
+                .contentShape(Rectangle())
             }
-            .dialCard()
+            .buttonStyle(DialPress())
+            .accessibilityHint("Opens the full-day heart rate timeline")
+            let beats = numbers(.heart, else: .tab(.fullDayChart))
+            if !beats.isEmpty { DialCells(cells: beats) }
         }
-        .buttonStyle(DialPress())
-        .accessibilityHint("Opens the full-day heart rate timeline")
+        .dialCard()
     }
 
-    private var heartRange: String? {
-        guard let lo = day.bars.map(\.low).min(), let hi = day.bars.map(\.high).max() else { return nil }
-        return String(localized: "\(Int(lo)) to \(Int(hi))")
+    private func numbers(_ card: DialMeasure.Card, else page: DialGo) -> [DialCell] {
+        day.figures.filter { $0.measure.card == card }
+            .map { DialFigureCards.cell($0, else: page, systemRaw: systemRaw, temperatureRaw: temperatureRaw) }
+    }
+
+    /// The five vitals as the Body tab reads them, then stress and mood, and a vital only another source has.
+    private func vitalCells(_ normal: [BodyVitalReading], shown: [BodyVitalReading]) -> [DialCell] {
+        let read = Set(shown.map(\.dialMetricKey))
+        var out: [DialCell] = normal.map { v in
+            DialCell(id: v.key, name: v.dialName, value: v.value.map(v.format) ?? "", unit: v.unit, to: .tab(.metric(v.dialMetricKey)))
+        }
+        for c in numbers(.vitals, else: .tab(.health)) where !read.contains(c.id) {
+            // Stress has a page that shows how the number came about; a mood is logged in the journal.
+            var to = c.to
+            if c.id == "stress" { to = .tab(.stress) } else if c.id == "mood" { to = .dial(.screen(.insights)) }
+            out.append(DialCell(id: c.id, name: c.name, value: c.value, unit: c.unit, to: to))
+        }
+        return out
     }
 
     @ViewBuilder private var bodyCard: some View {
         let shown = day.vitals.filter { $0.value != nil && $0.key != "spo2raw" }
         let off = shown.filter(\.isOff)
-        if !shown.isEmpty {
+        let cells = vitalCells(shown.filter { !$0.isOff }.sorted { Self.rank($0) < Self.rank($1) }, shown: shown)
+        if !shown.isEmpty || !cells.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
-                if off.isEmpty {
+                if off.isEmpty, !shown.isEmpty {
                     HStack(spacing: 12) {
                         DialDisc(icon: "checkmark", world: .charge)
                         Text("Everything in your usual range").font(.headline).foregroundStyle(DialInk.ink)
@@ -227,24 +250,7 @@ struct DialTodayView: View {
                     }
                     .buttonStyle(DialPress())
                 }
-                let normal = Array(shown.filter { !$0.isOff }.sorted { Self.rank($0) < Self.rank($1) }.prefix(3))
-                if !normal.isEmpty {
-                    HStack(alignment: .top, spacing: 0) {
-                        ForEach(normal) { v in
-                            NavigationLink(value: TabRoute.metric(v.dialMetricKey)) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(v.dialName).font(.subheadline).foregroundStyle(DialInk.quiet)
-                                    (Text(v.value.map(v.format) ?? "··").font(.title3.weight(.semibold)).foregroundStyle(DialInk.ink)
-                                        + Text(verbatim: " \(v.unit)").font(.footnote).foregroundStyle(DialInk.quiet))
-                                        .lineLimit(1).minimumScaleFactor(0.7)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(DialPress())
-                        }
-                    }
-                }
+                if !cells.isEmpty { DialCells(cells: cells) }
             }
             .dialCard(padding: 18)
         }
@@ -261,12 +267,11 @@ struct DialTodayView: View {
     }
 }
 
-/// The beat right now, or the day's lowest to highest when the strap is not streaming. Its own view, so a
-/// heartbeat redraws two words and not the page.
+/// The beat right now, or just the way in when the strap is not streaming. Its own view, so a heartbeat
+/// redraws two words and not the page.
 struct DialLiveBeat: View {
     @EnvironmentObject private var live: LiveState
     let isToday: Bool
-    let range: String?
     var body: some View {
         if isToday, live.connected, let hr = live.heartRate, hr > 0 {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -274,8 +279,9 @@ struct DialLiveBeat: View {
                     .contentTransition(.numericText()).animation(.snappy, value: hr)
                 Text("now")
             }
-        } else if let range {
-            Text(range).monospacedDigit()
+        } else {
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(DialInk.quiet.opacity(0.7))
+                .accessibilityHidden(true)
         }
     }
 }

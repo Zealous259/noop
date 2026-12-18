@@ -68,6 +68,9 @@ enum AppleDemoSeeder {
 
     private static func seed(into store: WhoopStore) async throws {
         var rng = SplitMix64(seed: 0xC0FFEE)
+        // Its own generator, so the data above stays identical to Android's.
+        var more = SplitMix64(seed: 0xF00D)
+        var imports: [String: [MetricPoint]] = [apple: [], "nutrition-csv": [], MoodStore.moodDeviceId: []]
         let cal = Calendar.current
         let zone = TimeZone.current
         let startDay = cal.date(byAdding: .day, value: -(DAYS - 1), to: cal.startOfDay(for: Date()))!
@@ -173,6 +176,27 @@ enum AppleDemoSeeder {
                 avgHr: Int(gauss(&rng, 72.0, 5.0)), maxHr: Int(gauss(&rng, 150.0, 12.0)),
                 walkingHr: Int(gauss(&rng, 108.0, 6.0)), weightKg: round2(weight)))
 
+            // --- the long-format rows a real sync and a food import write beside those, and a mood check-in ---
+            let fat = (18.0 - fitness * 0.9 + gauss(&more, 0.0, 0.25)).clamped(9.0, 26.0)
+            let food = [("calories_in", 2350.0, 260.0), ("protein_g", 138.0, 22.0), ("carbs_g", 255.0, 45.0), ("fat_g", 82.0, 14.0)]
+                .map { MetricPoint(day: day, key: $0.0, value: gauss(&more, $0.1, $0.2).atLeast(0).rounded()) }
+            let mood = gauss(&more, 3.7, 0.8).clamped(1.0, 5.0).rounded()
+            if let a = appleRows.last {
+                imports[apple]?.append(MetricPoint(day: day, key: "steps", value: Double(steps)))
+                if let kcal = a.activeKcal { imports[apple]?.append(MetricPoint(day: day, key: "active_kcal", value: kcal)) }
+                if let vo2 = a.vo2max { imports[apple]?.append(MetricPoint(day: day, key: "vo2max", value: vo2)) }
+                if let kg = a.weightKg {
+                    imports[apple]?.append(MetricPoint(day: day, key: "weight", value: kg))
+                    if (DAYS - 1 - i) % 4 == 0 {   // the scales, every fourth day
+                        imports[apple]?.append(MetricPoint(day: day, key: "body_fat", value: round1(fat)))
+                        imports[apple]?.append(MetricPoint(day: day, key: "lean_mass", value: round1(kg * (1 - round1(fat) / 100))))
+                        imports[apple]?.append(MetricPoint(day: day, key: "bmi", value: round1(kg / (1.78 * 1.78))))
+                    }
+                }
+            }
+            imports["nutrition-csv"]?.append(contentsOf: food)
+            imports[MoodStore.moodDeviceId]?.append(MetricPoint(day: day, key: MoodStore.moodKey, value: mood))
+
             // --- workouts on training days ---
             for k in 0..<nWorkouts {
                 let sport = SPORTS[rng.nextInt(0, SPORTS.count)]
@@ -243,6 +267,7 @@ enum AppleDemoSeeder {
             sleeps = Array(sleeps.suffix(keep))
             series = series.filter { kept.contains($0.day) && !weekly.contains($0.key) }
             appleRows = appleRows.filter { kept.contains($0.day) }
+            imports = imports.mapValues { $0.filter { kept.contains($0.day) } }
             journal = journal.filter { kept.contains($0.day) }
             workouts = []
         }
@@ -251,6 +276,7 @@ enum AppleDemoSeeder {
         _ = try await store.upsertSleepSessions(sleeps, deviceId: whoop)
         _ = try await store.upsertMetricSeries(series, deviceId: whoop)
         _ = try await store.upsertAppleDaily(appleRows, deviceId: apple)
+        for (source, points) in imports { _ = try await store.upsertMetricSeries(points, deviceId: source) }
         if !workouts.isEmpty { _ = try await store.upsertWorkouts(workouts, deviceId: whoop) }
         if !journal.isEmpty { _ = try await store.upsertJournal(journal, deviceId: whoop) }
         try await seedHeartRate(into: store)

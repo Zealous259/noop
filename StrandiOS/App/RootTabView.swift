@@ -317,7 +317,7 @@ struct RootTabView: View {
     }
 
     #if DEBUG
-    /// Screenshots only: `--dial-tab 0...3` picks a tab, `--dial-push` opens a screen on it (the cases below), and `--dial-push tour` opens every screen the old More list had, one after another.
+    /// Screenshots only: `--dial-tab 0...3` picks a tab, `--dial-push` opens a screen on it (the cases below, or `set:` and a page of settings), and `--dial-push tour` opens every screen the old More list had, one after another.
     private func applyDialDemoArguments() {
         let args = CommandLine.arguments
         func value(_ flag: String) -> String? {
@@ -328,7 +328,9 @@ struct RootTabView: View {
         switch value("--dial-push") {
         case "strap":    tabPaths[selectedTab].append(DialRoute.strap)
         case "trends":   tabPaths[selectedTab].append(DialRoute.trends)
-        case "settings": tabPaths[selectedTab].append(DialRoute.screen(.settings))
+        case "settings": tabPaths[selectedTab].append(DialRoute.settings)
+        case let page? where page.hasPrefix("set:"):
+            if let page = DialSettingsPage(rawValue: String(page.dropFirst(4))) { tabPaths[selectedTab].append(DialRoute.setting(page)) }
         case "hrv":      tabPaths[selectedTab].append(TabRoute.metric("hrv"))
         case "charge":   tabPaths[selectedTab].append(TabRoute.metric(HeroRingMetric.charge))
         case "sleep":    tabPaths[selectedTab].append(TabRoute.sleep)
@@ -348,8 +350,9 @@ struct RootTabView: View {
         case "tour":
             Task {
                 try? await Task.sleep(nanoseconds: 12_000_000_000)
-                for (name, screen) in Self.tour {
-                    tabPaths[0] = NavigationPath([DialRoute.screen(screen)])
+                let pages = DialSettingsPage.allCases.map { ("set" + $0.rawValue.capitalized, DialRoute.setting($0)) }
+                for (name, route) in [("settings", DialRoute.settings)] + pages + Self.tour.map({ ($0.0, DialRoute.screen($0.1)) }) {
+                    tabPaths[0] = NavigationPath([route])
                     NSLog("DIALTOUR %@", name)
                     try? await Task.sleep(nanoseconds: 9_000_000_000)
                 }
@@ -366,7 +369,7 @@ struct RootTabView: View {
         ("breathe", .breathe), ("intervals", .intervals), ("rhythm", .rhythm), ("fusedRecord", .fusedRecord),
         ("appleHealth", .appleHealth), ("miBand", .miBand), ("dataSources", .dataSources), ("backupSync", .backupSync),
         ("shortcutsExport", .shortcutsExport), ("noopLimitations", .noopLimitations), ("alarms", .alarms), ("automations", .automations),
-        ("testCentre", .testCentre), ("siriShortcuts", .siriShortcuts), ("powerSaving", .powerSaving), ("settings", .settings),
+        ("testCentre", .testCentre), ("siriShortcuts", .siriShortcuts), ("powerSaving", .powerSaving), ("oldSettings", .settings),
     ]
     #endif
 

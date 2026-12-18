@@ -3,7 +3,7 @@
 # Screenshot the dial design in the iOS simulator on synthetic data. Fails if the app dies on any screen.
 #
 # Usage:
-#   Tools/dial-screenshots.sh path/to/NOOP.app path/to/output light|dark|small|new|pages|tour
+#   Tools/dial-screenshots.sh path/to/NOOP.app path/to/output light|dark|small|new|pages|settings|tour
 
 set -euo pipefail
 
@@ -85,7 +85,9 @@ SETTLE=25 shoot "$SET-0-first" ${SEED[@]+"${SEED[@]}"}   # the first launch writ
 case "$SET" in
   light)
     tabs light
-    tabs light-end --dial-bottom ;;
+    tabs light-end --dial-bottom
+    shoot light-mid-1-today  --dial-down 1
+    shoot light-mid-2-today  --dial-down 2 ;;
   pages)
     shoot pages-1-strap    --dial-push strap
     shoot pages-2-charge   --dial-push charge
@@ -101,12 +103,33 @@ case "$SET" in
   dark)
     tabs dark
     tabs dark-end --dial-bottom
-    shoot dark-5-strap     --dial-push strap ;;
+    shoot dark-mid-1-today   --dial-down 1
+    shoot dark-5-strap       --dial-push strap
+    shoot dark-6-settings    --dial-push settings
+    shoot dark-7-automations --dial-push set:automations ;;
+  settings)
+    # `-key '<true/>'` turns a switch on for one launch, so the rows that wait for it can be seen.
+    shoot settings-1-end         --dial-push settings --dial-bottom
+    shoot settings-2-alarms      --dial-push set:alarms -behavior.smartAlarmEnabled '<true/>' -windDown.enabled '<true/>'
+    shoot settings-3-look        --dial-push set:look --dial-bottom
+    shoot settings-4-automations --dial-push set:automations --dial-bottom
+    shoot settings-5-power       --dial-push set:power -noopPowerSaving '<true/>'
+    shoot settings-6-profile     --dial-push set:profile --dial-bottom
+    shoot settings-7-tests       --dial-push set:tests --dial-bottom
+    shoot settings-8-about       --dial-push set:about --dial-bottom
+    shoot settings-9-sources     --dial-push set:sources --dial-bottom
+    shoot settings-a-backup      --dial-push set:backup --dial-bottom ;;
   small)
     tabs small
     tabs small-end --dial-bottom
+    shoot small-mid-1-today --dial-down 1
+    shoot small-5-settings  --dial-push settings
+    shoot small-6-profile   --dial-push set:profile
     xcrun simctl ui "$UDID" content_size accessibility-medium
-    tabs small-large ;;
+    tabs small-large
+    shoot small-large-mid-1-today --dial-down 1
+    shoot small-large-5-settings  --dial-push settings
+    shoot small-large-6-scoring   --dial-push set:scoring ;;
   new)
     tabs new "${SEED[@]}"
     tabs new-end --dial-bottom "${SEED[@]}" ;;
@@ -116,7 +139,7 @@ case "$SET" in
     sleep 2
     launch --dial-push tour
     SEEN=0
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 800); do
       N=$(grep -c 'DIALTOUR [a-zA-Z]' tour.log || true)
       if [ "$N" -gt "$SEEN" ]; then
         SEEN=$N

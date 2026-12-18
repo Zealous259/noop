@@ -104,12 +104,18 @@ struct DialPage<Title: View, Action: View, Cards: View>: View {
                 }
                 .ignoresSafeArea(edges: .top)
                 #if DEBUG
-                // Screenshots only: `--dial-bottom` shows the end of the page.
+                // Screenshots only: `--dial-bottom` shows the end of the page, `--dial-down 2` two screens down.
                 .task {
-                    guard CommandLine.arguments.contains("--dial-bottom") else { return }
+                    let args = CommandLine.arguments
+                    let down = args.firstIndex(of: "--dial-down").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil }
+                    guard down != nil || args.contains("--dial-bottom") else { return }
                     for _ in 0..<8 {
                         try? await Task.sleep(nanoseconds: 1_000_000_000)
-                        proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                        if let down {
+                            proxy.scrollTo(Self.topID, anchor: UnitPoint(x: 0.5, y: -0.8 * down))
+                        } else {
+                            proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                        }
                     }
                 }
                 #endif
@@ -327,7 +333,7 @@ struct DialStageIcon: View {
     }
 }
 
-/// Coach, add, strap: the same three controls at the top right of every tab.
+/// Coach, add, strap, settings: the same controls at the top right of every tab.
 struct DialStageControls: View {
     @EnvironmentObject private var router: NavRouter
     @AppStorage("noop.coachEnabled") private var coachEnabled = true
@@ -341,10 +347,12 @@ struct DialStageControls: View {
             .buttonStyle(DialPress()).accessibilityLabel("Quick actions")
         NavigationLink(value: DialRoute.strap) { DialStrapChip() }
             .buttonStyle(DialPress())
+        NavigationLink(value: DialRoute.settings) { DialStageIcon(icon: "gearshape") }
+            .buttonStyle(DialPress()).accessibilityLabel("Settings")
     }
 }
 
-/// Battery at a glance. Its own view because `LiveState` changes every second while the strap streams.
+/// Battery at a glance, as a ring around the strap. Its own view because `LiveState` changes every second while the strap streams.
 /// The charge comes from `StrapBatteryDisplay`, so a stale or wrong-device reading is never shown here.
 private struct DialStrapChip: View {
     @EnvironmentObject private var live: LiveState
@@ -354,15 +362,16 @@ private struct DialStrapChip: View {
                  charging: live.charging, ringPct: live.ouraBatteryPct, ringCharging: live.ouraWearState == .charging)
     }
 
-    private var text: String? {
-        if case .charge(let pct, _, _) = battery { return "\(Int(pct.rounded()))%" }
+    private var level: Double? {
+        if case .charge(let pct, _, _) = battery { return min(100, max(0, pct)) }
         return nil
     }
 
     private var icon: String {
         if live.backfilling { return "arrow.triangle.2.circlepath" }
         switch battery {
-        case .charge(_, let charging, _): return charging ? "bolt.fill" : "applewatch.side.right"
+        // Nearly empty has to show without reading the ring.
+        case .charge(let pct, let charging, _): return charging ? "bolt.fill" : pct <= 20 ? "battery.25percent" : "applewatch.side.right"
         case .pending(let charging):      return charging ? "bolt.fill" : "applewatch.side.right"
         case .offline:                    return "applewatch.slash"
         case .notActiveDevice:            return "applewatch.side.right"
@@ -371,21 +380,20 @@ private struct DialStrapChip: View {
 
     private var spoken: String {
         if live.backfilling { return String(localized: "Strap, syncing") }
-        if let text { return String(localized: "Strap, battery \(text)") }
+        if let level { return String(localized: "Strap, battery \(Int(level.rounded()))%") }
         return live.connected ? String(localized: "Strap, connected") : String(localized: "Strap, not connected")
     }
 
     var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-            if let text { Text(text).font(.subheadline.weight(.semibold)).monospacedDigit() }
-        }
-        .padding(.horizontal, text == nil ? 0 : 12)
-        .frame(minWidth: DialMetric.control, minHeight: DialMetric.control)
-        .background(.white.opacity(0.18), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.5))
-        .contentShape(Capsule())
-        .fixedSize()
+        DialStageIcon(icon: icon)
+            .overlay {
+                if let level {
+                    Circle().inset(by: 1.25).stroke(.white.opacity(0.22), lineWidth: 2.5)
+                    Circle().inset(by: 1.25).trim(from: 0, to: level / 100)
+                        .stroke(.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+            }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(spoken))
     }

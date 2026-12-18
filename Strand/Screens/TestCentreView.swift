@@ -160,7 +160,19 @@ struct TestCentreView: View {
         captures: [], questionnaire: [], liveReadout: [],
         capture: .toggle, includesScreenshot: false, requires5MG: false)
 
-    var body: some View {
+    /// True on the dial design's settings pages, which lay the same settings out their own way.
+    private let dial: Bool
+    init(dial: Bool = false) { self.dial = dial }
+
+    @ViewBuilder private var screen: some View {
+        #if os(iOS)
+        if dial { dialCards } else { classic }
+        #else
+        classic
+        #endif
+    }
+
+    private var classic: some View {
         ScreenScaffold(title: "Test Centre",
                        subtitle: "Turn on a test for the thing that's wrong, wear the strap, then tap Report. All on \(Platform.deviceNounPhrase).") {
             VStack(alignment: .leading, spacing: NoopMetrics.sectionSpacing) {
@@ -173,6 +185,10 @@ struct TestCentreView: View {
                 experimentalAlgorithmsCard.staggeredAppear(index: 3)
             }
         }
+    }
+
+    var body: some View {
+        screen
         .id(refreshToken)
         .onAppear {
             refreshToken &+= 1
@@ -1275,3 +1291,108 @@ private struct ReportReviewSheet: View {
         }
     }
 }
+
+#if os(iOS)
+// MARK: - The dial design's Test Centre
+//
+// The same test modes, switches and exports as the cards above. The strap log and the Charge baseline have
+// rows of their own on the connection and baseline pages, so they are not repeated here.
+
+extension TestCentreView {
+    fileprivate var dialCards: some View {
+        VStack(spacing: DialMetric.gap) {
+            dialModes
+            dialReport
+            dialTools
+            if is5MG { dialExperiments }
+            if ouraPaired { dialOura }
+            dialPrecision
+        }
+    }
+
+    private var dialModes: some View {
+        DialSetCard("Tests", icon: "stethoscope", blurb: DialBlurb.tests) {
+            ForEach(TestCentreLayout.visibleModes(is5MG: is5MG)) { mode in
+                DialSet(plain: { TestModeRow(mode: mode, report: report).padding(.vertical, 12) })
+            }
+        }
+    }
+
+    private var dialReport: some View {
+        DialSetCard("Report", icon: "paperplane") {
+            DialDo(.report, "paperplane", opens: true) { report.start(mode: Self.masterReportMode, live: live, repo: model.repo) }
+            if let status = report.lastStatus { DialSaid(status) }
+            if let text = report.copyableReport {
+                DialSet(plain: {
+                    Button { PlatformPasteboard.copy(text) } label: { DialDoLabel(icon: "doc.on.clipboard", name: String(localized: "Copy the report"), opens: false) }
+                        .buttonStyle(DialPress())
+                })
+            }
+            DialSwitch(.logexport, $debugExportOn).onChange(of: debugExportOn) { _, on in ScheduledDebugExport.setEnabled(on) }
+            if debugExportOn {
+                DialTime(.logtime, Binding(get: { debugExportMinutes }, set: { debugExportMinutes = $0; ScheduledDebugExport.setTimeMinutes($0) }))
+                DialPick(.logkeep, $debugExportKeep, ScheduledDebugExport.keepOptions.map { (value: $0, name: "\($0)") })
+                    .onChange(of: debugExportKeep) { _, n in ScheduledDebugExport.keepCount = n }
+                DialDo(.logNow, "square.and.arrow.down") { runScheduledExportNow() }
+            }
+            DialDo(.logClear, "trash", removes: true) { showClearExportsConfirm = true }
+        }
+    }
+
+    private var dialTools: some View {
+        DialSetCard("Tools", icon: "wrench.and.screwdriver") {
+            if is5MG { DialGoRow(.motion, "waveform.path") { RawDataCollectorView() } }
+            DialDo(.refillSkin, "thermometer.medium", busy: skinTempBackfillRunning) { runSkinTempBackfill() }
+            if let status = skinTempBackfillStatus { DialSaid(status) }
+            if polarIdentity != nil { DialSwitch(.polar, $polarDebugLogging) }
+        }
+    }
+
+    private var dialExperiments: some View {
+        DialSetCard("Strap experiments", icon: "flask", blurb: DialBlurb.experiments) {
+            DialSwitch(.probes, $puffinExperiments)
+            DialSwitch(.cast2, $broadcastHrEnabled).onChange(of: broadcastHrEnabled) { _, on in model.ble.setBroadcastHr(on) }
+            DialSwitch(.r22, $deepDataEnabled)
+            if deepDataEnabled {
+                button("bolt.badge.automatic", String(localized: "Send the R22 flags"), off: !live.encryptedBond || !live.worn) { model.ble.enableWhoop5DeepData() }
+            }
+            button("bolt.slash", String(localized: "Clear the R22 flags"), off: !live.encryptedBond || live.r22DisableReport == BLEManager.deviceConfigProbeWaiting) {
+                model.ble.disableWhoop5DeepData()
+            }
+            if let said = live.r22DisableReport { DialSaid(said) }
+            DialSwitch(.ecg, $ecgRawDataEnabled)
+            if ecgRawDataEnabled {
+                let off = !live.encryptedBond || live.whoop5Variant != Whoop5Variant.mg.label
+                button("waveform.path.ecg", String(localized: "Gate on"), off: off) { model.ble.setEcgRawDataGate(true) }
+                button("arrow.uturn.backward", String(localized: "Gate off"), off: off) { model.ble.setEcgRawDataGate(false) }
+                if let said = live.ecgRawDataGate { DialSaid(said.summary) }
+            }
+            DialSwitch(.trace, $puffinCapture)
+        }
+    }
+
+    private func button(_ icon: String, _ name: String, off: Bool, _ action: @escaping () -> Void) -> some View {
+        DialSet(plain: {
+            Button(action: action) { DialDoLabel(icon: icon, name: name, opens: false) }
+                .buttonStyle(DialPress()).disabled(off).opacity(off ? 0.45 : 1)
+        })
+    }
+
+    private var dialOura: some View {
+        DialSetCard("Oura ring", icon: "circle") {
+            DialSwitch(.onset, $ouraOnsetKeying)
+            DialSwitch(.mask, $ouraNotifyMaskFull)
+            DialSet(.ouraUser, note: "") { ouraUserInfoWriteBlock.padding(.vertical, 12) }
+            DialSet(.ouraFeatures, note: "") { ouraEnableFeatureBlock.padding(.vertical, 12) }
+        }
+    }
+
+    private var dialPrecision: some View {
+        DialSetCard("Precision", icon: "scope", blurb: DialBlurb.precision) {
+            DialSwitch(.ppg, $ppgHrSubLagInterpEnabled)
+            DialSwitch(.swc, $hrvReadinessEnabled)
+            if hrvReadinessEnabled { hrvReadinessReadout.padding(.bottom, 12) }
+        }
+    }
+}
+#endif

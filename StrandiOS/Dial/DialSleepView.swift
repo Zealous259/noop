@@ -9,7 +9,6 @@ struct DialSleepView: View {
     @EnvironmentObject private var repo: Repository
     @EnvironmentObject private var profile: ProfileStore
     @EnvironmentObject private var behavior: BehaviorStore
-    @EnvironmentObject private var router: NavRouter
     @EnvironmentObject private var ble: BLEManager
     @AppStorage(DayCycleMode.storageKey) private var dayCycleRaw = DayCycleMode.sleepOnset.rawValue
     @StateObject private var model = DialDayModel()
@@ -26,7 +25,7 @@ struct DialSleepView: View {
             Spacer(minLength: 8)
             DialStageControls()
         } action: {
-            Button { router.openAlarms() } label: {
+            NavigationLink(value: DialRoute.setting(.alarms)) {
                 DialActionLabel(icon: "alarm", title: alarm.map { AppClock.hourMinute($0) } ?? String(localized: "Alarm"), world: .rest)
             }
             .buttonStyle(DialPress())
@@ -168,7 +167,7 @@ struct DialSleepView: View {
     }
 
     private func bedCard(_ bed: Date) -> some View {
-        Button { router.openAlarms() } label: {
+        NavigationLink(value: DialRoute.setting(.alarms)) {
             HStack(spacing: 12) {
                 DialDisc(icon: "bed.double", world: .rest)
                 Text("Asleep by \(AppClock.hourMinute(bed))").font(.headline).foregroundStyle(DialInk.ink)

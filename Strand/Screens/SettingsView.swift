@@ -252,7 +252,19 @@ struct SettingsView: View {
     /// Persisted so it remembers the user's choice; mirrors the Android `noop.settingsAdvancedOpen` key.
     @AppStorage(SettingsDisclosureDefaults.advancedOpenKey) private var advancedOpen = SettingsDisclosureDefaults.advancedOpenDefault
 
-    var body: some View {
+    /// One page of the dial design's settings, or nil for this whole screen.
+    private let dialPage: DialSettingsPage?
+    init(dialPage: DialSettingsPage? = nil) { self.dialPage = dialPage }
+
+    @ViewBuilder private var screen: some View {
+        #if os(iOS)
+        if let dialPage { dialCards(dialPage) } else { classic }
+        #else
+        classic
+        #endif
+    }
+
+    private var classic: some View {
         ScreenScaffold(title: "Settings",
                        subtitle: "Your numbers, your strap, and how NOOP works. All on \(Platform.deviceNounPhrase).",
                        // The day-of-sky liquid backdrop, matching Today / Health / Sleep / Trends / Devices:
@@ -295,6 +307,10 @@ struct SettingsView: View {
                 aboutCard.staggeredAppear(index: 7)
             }
         }
+    }
+
+    var body: some View {
+        screen
         .alert(backupAlertTitle, isPresented: $showBackupAlert) {
             Button("OK", role: .cancel) { }
         } message: {
@@ -3495,3 +3511,483 @@ private extension Color {
                       Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
     }
 }
+
+#if os(iOS)
+// MARK: - The dial design's settings pages
+//
+// The same controls, bindings and side effects as the cards above, laid out as the dial design's own pages.
+// They are here because they use this screen's private state; what they are built from is in
+// StrandiOS/Dial/DialSettingsKit.swift, and their words are in Strand/Data/DialSettingList.swift.
+
+extension SettingsView {
+    @ViewBuilder fileprivate func dialCards(_ page: DialSettingsPage) -> some View {
+        VStack(spacing: DialMetric.gap) {
+            switch page {
+            case .profile:
+                dialPerson
+                dialHeart
+                dialSteps
+                dialStreak
+            case .units:
+                dialUnits
+            case .look:
+                dialTheme
+                dialCharts
+                dialOwnPages
+            case .notify:
+                dialLockScreen
+            case .connection:
+                dialConnection
+                dialStrapLog
+                dialSync
+            case .trackers:
+                dialTrackers
+            case .scoring:
+                dialHrv
+                dialStaging
+                dialBaseline
+                if showFiveMGControls || model.repo.activeDeviceIsOura { dialOxygen }
+                if model.repo.activeDeviceIsOura { dialOura }
+            case .backup:
+                dialFile
+            case .tests:
+                dialRaw
+            case .about:
+                dialAbout
+                dialUpdates
+                dialPhone
+                dialSmallPrint
+            default:
+                EmptyView()
+            }
+        }
+    }
+
+    /// Scores again at once, the way every card above does when a choice changes stored numbers.
+    private func dialRescore() {
+        Task { await model.intelligence.analyzeRecent(); await model.repo.refresh() }
+    }
+
+    // MARK: You
+
+    private var dialPerson: some View {
+        DialSetCard(blurb: DialBlurb.profile) {
+            DialSet(.avatar) {
+                HStack(spacing: 14) {
+                    DialFace(size: 52)
+                    PhotosPicker(selection: $avatarPickerItem, matching: .images) {
+                        DialSetName(profile.hasAvatar ? String(localized: "Change photo") : String(localized: "Choose a photo"))
+                    }
+                    Spacer(minLength: 8)
+                    if profile.hasAvatar {
+                        Button("Remove") { profile.clearAvatar() }.font(.subheadline.weight(.semibold)).tint(DialWorld.charge.ink)
+                    }
+                }
+                .frame(minHeight: 72)
+            }
+            .onChange(of: avatarPickerItem) { _, item in
+                guard let item else { return }
+                Task {
+                    let data = try? await item.loadTransferable(type: Data.self)
+                    await MainActor.run {
+                        if let data { profile.setAvatar(data) }
+                        avatarPickerItem = nil
+                    }
+                }
+            }
+            DialSet(.dob) {
+                DatePicker(selection: $profile.dateOfBirth, in: ProfileStore.dateOfBirthRange, displayedComponents: .date) {
+                    HStack {
+                        DialSetName(DialSetting.dob.title)
+                        Spacer(minLength: 8)
+                        Text(verbatim: "\(profile.age)").font(.body).foregroundStyle(DialInk.quiet).monospacedDigit()
+                    }
+                }
+                .tint(DialWorld.charge.ink)
+            }
+            DialPick(.sex, $profile.sex, [("male", String(localized: "Male")), ("female", String(localized: "Female")), ("nonbinary", String(localized: "Non-binary"))])
+            dialWeight
+            dialHeight
+            dialWaist
+        }
+    }
+
+    private var dialWeight: some View {
+        if unitSystem == .imperial {
+            let pounds = Binding<Double>(get: { UnitFormatter.kgToPounds(profile.weightKg).rounded() },
+                                         set: { profile.weightKg = $0 / UnitFormatter.poundsPerKilogram })
+            return DialStep(.weight, value: "\(Int(pounds.wrappedValue)) lb", DialStep.through(pounds, by: 1, 66...551))
+        }
+        return DialStep(.weight, value: String(format: "%.1f kg", profile.weightKg), DialStep.through($profile.weightKg, by: 0.5, 30...250))
+    }
+
+    private var dialHeight: some View {
+        let text = UnitFormatter.heightFromCentimeters(profile.heightCm, system: unitSystem)
+        if unitSystem == .imperial {
+            let inches = Binding<Double>(get: { UnitFormatter.cmToInches(profile.heightCm).rounded() },
+                                         set: { profile.heightCm = $0 * UnitFormatter.centimetersPerInch })
+            return DialStep(.height, value: text, DialStep.through(inches, by: 1, 47...91))
+        }
+        return DialStep(.height, value: text, DialStep.through($profile.heightCm, by: 1, 120...230))
+    }
+
+    /// Optional: unset until the first press, which lands on a usual waist, and unset again below the smallest.
+    private var dialWaist: some View {
+        let imperial = unitSystem == .imperial, unit = imperial ? UnitFormatter.centimetersPerInch : 1
+        let now = profile.waistCm > 0 ? (profile.waistCm / unit).rounded() : 0, first: Double = imperial ? 31 : 80, least: Double = imperial ? 24 : 60
+        return DialStep(.waist, value: now > 0 ? "\(Int(now)) \(imperial ? "in" : "cm")" : String(localized: "Not set"),
+                        (up: profile.waistCm >= 160 ? nil : { profile.waistCm = min(160, (now > 0 ? now + 1 : first) * unit) },
+                         down: now == 0 ? nil : { profile.waistCm = now - 1 < least ? 0 : (now - 1) * unit }))
+    }
+
+    private var dialHeart: some View {
+        DialSetCard {
+            DialStep(.hrmax, value: profile.hrMaxOverride > 0 ? "\(profile.hrMaxOverride) bpm" : String(localized: "Auto, \(profile.hrMax) bpm"), dialHrMax)
+            DialSwitch(.zones, Binding(get: { profile.hasCustomHRZones }, set: { profile.setCustomHRZonesEnabled($0) }))
+            if profile.hasCustomHRZones {
+                let rows: [DialSetting] = [.zone0, .zone1, .zone2, .zone3, .zone4]
+                ForEach(Array(rows.enumerated()), id: \.element) { i, row in
+                    DialStep(row, value: "\(profile.hrZoneThresholds.indices.contains(i) ? profile.hrZoneThresholds[i] : 0) bpm",
+                             (up: { profile.stepHRZoneThreshold(at: i, up: true) }, down: { profile.stepHRZoneThreshold(at: i, up: false) }))
+                }
+            }
+            DialPick(.daycycle,
+                     Binding(get: { DayCycleMode.persisted(dayCycleModeRaw) }, set: { dayCycleModeRaw = $0.rawValue; dialRescore() }),
+                     [(DayCycleMode.sleepOnset, String(localized: "Main sleep")), (DayCycleMode.midnight, "00:00")],
+                     note: dayCycleModeRaw == DayCycleMode.midnight.rawValue
+                         ? String(localized: "Uses a conventional local calendar day from 00:00 to 00:00.") : nil)
+        }
+    }
+
+    /// From Auto the first press lands on the automatic value, not on 1; under 100 it is automatic again.
+    private var dialHrMax: DialStep.Ways {
+        let set = profile.hrMaxOverride
+        return (up: set >= 230 ? nil : { profile.hrMaxOverride = set > 0 ? set + 1 : profile.hrMax },
+                down: set == 0 ? nil : { profile.hrMaxOverride = set - 1 < 100 ? 0 : set - 1 })
+    }
+
+    private var dialSteps: some View {
+        DialSetCard {
+            DialStep(.ticks, value: String(format: "%.1f", profile.stepTicksPerStep),
+                     (up: { profile.stepTicksPerStep = ProfileStore.steppedStepScale(profile.stepTicksPerStep, up: true) },
+                      down: { profile.stepTicksPerStep = ProfileStore.steppedStepScale(profile.stepTicksPerStep, up: false) }))
+            DialDo(.stepsEstimate, "figure.walk", detail: stepsCalibrationSummary, opens: true) { showStepsCalibration = true }
+        }
+    }
+
+    private var dialStreak: some View {
+        let days = model.repo.days
+        let s = StreakCalculator.streaks(dayKeys: days.map { $0.day }, qualified: days.map { $0.recovery != nil },
+                                         today: AnalyticsEngine.dayString(Int(Date().timeIntervalSince1970), offsetSec: TimeZone.current.secondsFromGMT()))
+        return DialSetCard {
+            DialSet(plain: {
+                HStack(spacing: 13) {
+                    Image(systemName: "flame").font(.system(size: 19, weight: .semibold)).foregroundStyle(DialWorld.effort.ink).frame(width: 26)
+                        .accessibilityHidden(true)
+                    (Text(verbatim: "\(s.current)").font(.title2.bold())
+                        + Text(verbatim: " ") + Text(s.current == 1 ? "day in a row" : "days in a row").font(.body))
+                        .foregroundStyle(DialInk.ink)
+                    Spacer(minLength: 8)
+                    Text("Longest \(s.longest)").font(.subheadline).foregroundStyle(DialInk.quiet)
+                }
+                .accessibilityElement(children: .combine)
+            })
+        }
+    }
+
+    // MARK: Units
+
+    private var dialUnits: some View {
+        DialSetCard(blurb: DialBlurb.units) {
+            DialPick(.units, $unitSystemRaw, [(UnitSystem.metric.rawValue, String(localized: "Metric")), (UnitSystem.imperial.rawValue, String(localized: "Imperial"))])
+            DialPick(.distance, distanceSystemBinding, [(UnitSystem.metric.rawValue, String(localized: "Kilometres")), (UnitSystem.imperial.rawValue, String(localized: "Miles"))])
+            DialPick(.temp, $temperatureRaw, [("", String(localized: "Follow body")), (TemperatureUnit.celsius.rawValue, "°C"), (TemperatureUnit.fahrenheit.rawValue, "°F")])
+            DialPick(.skintemp, $skinTempDisplayRaw, [("", String(localized: "Temperature")), (SkinTempDisplay.Kind.deviation.rawValue, String(localized: "vs baseline"))])
+            DialPick(.effort, $effortScaleRaw, [(EffortScale.hundred.rawValue, String(localized: "0 to 100")), (EffortScale.whoop.rawValue, String(localized: "0 to 21"))])
+            DialSwitch(.banister, $banisterEffortEnabled).onChange(of: banisterEffortEnabled) { _, _ in dialRescore() }
+        }
+    }
+
+    // MARK: Look
+
+    private var dialTheme: some View {
+        DialSetCard {
+            DialPick(.theme, $appearanceRaw, AppearanceMode.allCases.map { (value: $0.rawValue, name: $0.label) })
+            DialPick(.language, $appLanguageRaw, AppLanguage.allCases.map { (value: $0.rawValue, name: $0 == .system ? String(localized: "System default") : $0.autonym) })
+                .onChange(of: appLanguageRaw) { _, raw in AppLanguage.apply(raw) }
+            DialPick(.clock, $clockFormatRaw, [(ClockFormatPreference.system.rawValue, String(localized: "System default")),
+                                               (ClockFormatPreference.twelveHour.rawValue, String(localized: "12-hour")),
+                                               (ClockFormatPreference.twentyFourHour.rawValue, String(localized: "24-hour"))])
+                .onChange(of: clockFormatRaw) { _, _ in AppClock.invalidate() }
+            DialPick(.icon, $useNavyIcon, [(false, String(localized: "Default")), (true, String(localized: "Navy"))])
+                .onChange(of: useNavyIcon) { _, navy in applyAppIcon(navy) }
+            if #available(iOS 26.0, *) { DialSwitch(.autohide, $bottomBarAutoHide) }
+            DialSwitch(.quiet, $quietMotion)
+        }
+    }
+
+    private var dialCharts: some View {
+        DialSetCard("Charts", icon: "chart.line.uptrend.xyaxis") {
+            DialPick(.trendstyle, $trendChartStyleRaw, TrendChartStyle.allCases.map { (value: $0.rawValue, name: $0.label) })
+            DialPick(.sleepchart, $sleepChartStyleRaw, SleepChartStyle.allCases.map { (value: $0.rawValue, name: $0.label) })
+            DialPick(.chartcolours, $chartStyleRaw, ChartStyle.allCases.map { (value: $0.rawValue, name: $0.label) })
+        }
+    }
+
+    /// What the dial tabs do not use: the pages behind them still do.
+    private var dialOwnPages: some View {
+        DialSetCard("NOOP's own pages", icon: "paintpalette") {
+            DialPick(.preset, themePresetBinding, ThemePreset.allCases.map { (value: $0, name: $0.label) })
+            DialPick(.accent, $accentRaw, AccentColor.allCases.map { (value: $0.rawValue, name: $0.label) })
+            if AccentColor.resolve(accentRaw) == .custom {
+                DialSet(.accenthex) { ColorPicker(selection: customAccentBinding, supportsOpacity: false) { DialSetName(DialSetting.accenthex.title) } }
+            }
+            DialSwitch(.sky, $showDayCycleBackground)
+            if showDayCycleBackground { DialSwitch(.skycards, $skyBehindCards) }
+            DialSwitch(.clear, Binding(get: { cardOpacityPercent < 100 },
+                                       set: { on in cardOpacityPercent = on ? (cardOpacityPercent >= 100 ? 70 : cardOpacityPercent) : 100 }))
+            if cardOpacityPercent < 100 {
+                DialSlide(.clearby, value: "\(100 - cardOpacityPercent)%",
+                          Binding(get: { Double(100 - cardOpacityPercent) }, set: { cardOpacityPercent = 100 - Int($0.rounded()) }), 0...100, step: 1)
+            }
+            DialSwitch(.liquid, $liquidTodayEnabled)
+            dialBackground
+        }
+    }
+
+    @ViewBuilder private var dialBackground: some View {
+        DialSet(.background) {
+            HStack(spacing: 13) {
+                Image(systemName: "photo").font(.system(size: 17, weight: .medium)).foregroundStyle(DialInk.quiet).frame(width: 26).accessibilityHidden(true)
+                PhotosPicker(selection: $backgroundPickerItem, matching: .images) { DialSetName(DialSetting.background.title) }
+                Spacer(minLength: 8)
+                Button("Files") { showBackgroundFileImporter = true }.font(.subheadline.weight(.semibold)).tint(DialWorld.charge.ink)
+            }
+        }
+        .onChange(of: backgroundPickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                let data = try? await item.loadTransferable(type: Data.self)
+                await MainActor.run {
+                    if let data { backgroundStore.setImage(from: data) }
+                    backgroundPickerItem = nil
+                }
+            }
+        }
+        .fileImporter(isPresented: $showBackgroundFileImporter, allowedContentTypes: [.image]) { result in
+            guard case .success(let url) = result else { return }
+            let opened = url.startAccessingSecurityScopedResource()
+            defer { if opened { url.stopAccessingSecurityScopedResource() } }
+            if let data = try? Data(contentsOf: url) { backgroundStore.setImage(from: data) }
+        }
+        if backgroundStore.hasImage {
+            DialSet(plain: {
+                HStack(spacing: 10) {
+                    ForEach(backgroundStore.recents.indices, id: \.self) { i in
+                        backgroundRecentThumb(thumb: backgroundStore.thumbnails.indices.contains(i) ? backgroundStore.thumbnails[i] : nil,
+                                              mode: backgroundStore.recents[i].fillMode, active: i == 0) { backgroundStore.applyRecent(i) }
+                    }
+                }
+                .padding(.vertical, 12)
+            })
+            DialSwitch(.bgshow, $backgroundStore.enabled)
+            DialPick(.bgscale, Binding(get: { backgroundStore.fillMode }, set: { backgroundStore.setFillMode($0) }),
+                     BackgroundFillMode.allCases.map { (value: $0, name: $0.label) })
+            DialDo(.bgremove, "trash", removes: true) { backgroundStore.clearImage() }
+        }
+    }
+
+    private var dialLockScreen: some View {
+        DialSetCard(blurb: DialBlurb.notify) {
+            DialSwitch(.livehr, $liveActivityEnabled)
+            DialSwitch(.livelift, $liftLiveActivityEnabled)
+            DialSwitch(.livesync, $syncLiveActivityEnabled)
+        }
+    }
+
+    // MARK: The strap
+
+    private var dialConnection: some View {
+        DialSetCard(blurb: DialBlurb.connection) {
+            DialSet(plain: {
+                HStack(spacing: 12) {
+                    DialDisc(icon: live.connected ? "applewatch.side.right" : "applewatch.slash", world: live.connected ? .charge : .effort)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: strapStatusTitle).font(.headline).foregroundStyle(DialInk.ink)
+                        Text(verbatim: strapStatusDetail).font(.subheadline).foregroundStyle(DialInk.quiet).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    if let pct = live.batteryPct {
+                        HStack(spacing: 4) {
+                            if live.charging == true { Image(systemName: "bolt.fill").font(.footnote) }
+                            Text(verbatim: "\(Int(pct.rounded()))%").font(.subheadline).monospacedDigit()
+                        }
+                        .foregroundStyle(DialInk.quiet)
+                    }
+                }
+                .padding(.vertical, 12)
+            })
+            DialDo(.rescan, "arrow.clockwise") { model.scan() }
+            DialDo(.disconnect, "xmark.circle", off: !live.connected && !live.bonded) { model.disconnect() }
+        }
+    }
+
+    private var dialStrapLog: some View {
+        DialSetCard {
+            // Renaming uses the 4.0's command set, which a 5/MG does not share.
+            if live.connected && selectedWhoopModelRaw == WhoopModel.whoop4.rawValue {
+                DialField(.strapname, $strapNameDraft, hint: live.advertisingName ?? String(localized: "New name")) {
+                    Button("Save") { model.ble.renameStrap(strapNameDraft) }
+                        .font(.subheadline.weight(.semibold)).tint(DialWorld.charge.ink)
+                        .disabled(strapNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if let status = live.renameStatus { DialSaid(status) }
+            }
+            DialDo(.copyLog, "doc.on.doc") { PlatformPasteboard.copy(live.exportableLogText()) }
+            DialDo(.saveLog, "square.and.arrow.up", opens: true) {
+                Task {
+                    let extra = await DebugDataDiagnostics.dynamicLines(repo: model.repo)
+                    FileExport.exportText(live.exportableLogText(extraHeaderLines: extra),
+                                          suggestedName: FileExport.timestampedName("noop-strap-log", ext: "txt"))
+                }
+            }
+        }
+    }
+
+    private var dialSync: some View {
+        DialSetCard { DialSwitch(.syncawake, $syncKeepScreenOn) }
+    }
+
+    // MARK: Trackers and scoring
+
+    private var dialTrackers: some View {
+        DialSetCard(blurb: DialBlurb.trackers) {
+            DialSwitch(.hydration, $hydrationEnabled)
+            DialSwitch(.autodetect, $autoDetectWorkoutsEnabled)
+            DialSwitch(.journal, $journalReminderEnabled)
+            DialSwitch(.awake, $workoutKeepScreenOn)
+            DialSwitch(.guided, $liveSessionsBeta)
+            // Off also takes down what the daily brief already put on the Home Screen.
+            DialSwitch(.coach, $coachEnabled).onChange(of: coachEnabled) { _, on in CoachBriefScheduler.applyMasterSwitch(on) }
+        }
+    }
+
+    private var dialHrv: some View {
+        DialSetCard("HRV", icon: "waveform.path.ecg") {
+            DialSwitch(.hrvall, $continuousHrvEnabled).onChange(of: continuousHrvEnabled) { _, on in model.ble.setKeepRealtimeForData(on) }
+            if continuousHrvEnabled {
+                DialSwitch(.hrvnight, $continuousHrvOvernightOnly).onChange(of: continuousHrvOvernightOnly) { _, _ in
+                    model.ble.setKeepRealtimeForData(PuffinExperiment.keepRealtimeForDataEnabled)
+                }
+            }
+            DialPick(.hrvwindow, $hrvWindowRaw, [(HrvWindow.whole.rawValue, String(localized: "Night")), (HrvWindow.deep.rawValue, String(localized: "Deep sleep"))])
+                .onChange(of: hrvWindowRaw) { _, _ in dialRescore() }
+        }
+    }
+
+    private var dialStaging: some View {
+        DialSetCard("Sleep", icon: "moon") {
+            DialSwitch(.sleepv2, $experimentalSleepV2Enabled)
+            DialSwitch(.wake, $motionAwareWakeEnabled)
+        }
+    }
+
+    private var dialBaseline: some View {
+        DialSetCard("Charge", icon: "bolt") {
+            DialDo(.recalibrate, "arrow.triangle.2.circlepath", opens: true) { showRecalibrateConfirm = true }
+        }
+    }
+
+    private var dialOxygen: some View {
+        DialSetCard("Blood oxygen", icon: "drop") {
+            DialSwitch(.spo2est, $spo2CandidateDisplayEnabled).onChange(of: spo2CandidateDisplayEnabled) { _, _ in dialRescore() }
+        }
+    }
+
+    private var dialOura: some View {
+        DialSetCard("Oura ring", icon: "circle") { DialSwitch(.ouraday, $ouraAllDayLiveHREnabled) }
+    }
+
+    // MARK: Files
+
+    private var dialFile: some View {
+        DialSetCard("To one file", icon: "doc") {
+            DialDo(.exportAll, "square.and.arrow.up", busy: backupBusy, opens: true) { runExport() }
+            DialDo(.importAll, "square.and.arrow.down", opens: true, off: backupBusy) { runImport() }
+            DialDo(.exportCSV, "tablecells", opens: true, off: backupBusy) { runCsvExport() }
+            DialWords(DialBlurb.archive)
+        }
+    }
+
+    private var dialRaw: some View {
+        DialSetCard { DialDo(.rawCSV, "tablecells", busy: rawCsvBusy, opens: true) { exportRawSensorCSV() } }
+    }
+
+    // MARK: About
+
+    private var dialAbout: some View {
+        DialSetCard {
+            DialSet(plain: {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: "NOOP").font(.title2.bold()).foregroundStyle(DialInk.ink)
+                    Spacer(minLength: 8)
+                    Text(verbatim: bundleVersionString).font(.subheadline).foregroundStyle(DialInk.quiet).monospacedDigit()
+                }
+            })
+            DialDo(.whatsNew, "sparkles", opens: true) { showWhatsNew = true }
+            DialDo(.howNoop, "questionmark.circle", opens: true) { showHowNoopWorks = true }
+            DialDo(.howScores, "questionmark.circle", opens: true) { showScoringGuide = true }
+            DialGoRow(.watchOnly, "applewatch") { AppleWatchAboutView(onStartSetup: { showAppleWatchSetup = true }) }
+            DialGoRow(.storage, "internaldrive") { StorageView() }
+            DialDo(.diagnostics, "stethoscope", opens: true) { showDiagnostics = true }
+        }
+    }
+
+    private var dialUpdates: some View {
+        DialSetCard("Updates", icon: "arrow.triangle.2.circlepath") {
+            DialDo(.checkNow, "arrow.triangle.2.circlepath", busy: updateChecker.state == .checking) {
+                updateChecker.check(currentVersion: bundleVersionString)
+            }
+            if case .upToDate(let v) = updateChecker.state { DialSaid(String(localized: "You're on the latest (\(v)).")) }
+            if case .failed = updateChecker.state { DialSaid(String(localized: "Couldn't check. Try again."), bad: true) }
+            if case .available(let v, let url, let notes) = updateChecker.state {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Version \(v) is available").font(.headline).foregroundStyle(DialInk.ink)
+                        Spacer(minLength: 8)
+                        Button("Download") { openURL(url) }.font(.subheadline.weight(.semibold)).tint(DialWorld.charge.ink)
+                    }
+                    if !notes.isEmpty { Text(verbatim: notes).font(.footnote).foregroundStyle(DialInk.quiet).lineLimit(12) }
+                }
+                .padding(.bottom, 12)
+            }
+            DialDo(.projectHome, "chevron.left.forwardslash.chevron.right", opens: true) {
+                if let home = URL(string: "https://github.com/ryanbr/noop") { openURL(home) }
+            }
+            DialSwitch(.updates, $autoCheckUpdates)
+        }
+    }
+
+    /// What to expect of an app installed outside the App Store, and how long this copy still runs.
+    private var dialPhone: some View {
+        let days = IOSDiagnostics.capture().expiryDaysRemaining()
+        return DialSetCard("On this iPhone", icon: "iphone") {
+            if let days {
+                if days <= 3 { DialWarning(expiryMessage(days)).padding(.top, 12) } else { DialWords(expiryMessage(days)) }
+            }
+            DialWords(String(localized: "This is a sideloaded build, installed outside the App Store. It needs re-signing periodically: roughly every 7 days on a free Apple ID, about a year on a paid developer account."))
+            DialWords(String(localized: "After your iPhone reboots, unlock it once. Until you do, iOS keeps NOOP's files locked (Data Protection), so new history can't be written or synced."))
+            DialWords(String(localized: "Background Bluetooth has OS limits: iOS may pause NOOP when it's not in the foreground, so keep it open while syncing a fresh strap."))
+            DialWords(String(localized: "On a beta version of iOS, things can break that work on the release build."))
+        }
+    }
+
+    private var dialSmallPrint: some View {
+        DialSetCard {
+            DialWords(DialBlurb.standalone)
+            DialWords(DialBlurb.medical)
+            DialWords(String(localized: "Built on johnmiddleton12/my-whoop (the WHOOP 4.0 protocol) and b-nnett/goose (the WHOOP 5.0 protocol). Open-source BLE reverse-engineering work. Thank you."))
+        }
+    }
+}
+#endif

@@ -42,7 +42,19 @@ struct SmartAlarmView: View {
     /// Calendar weekday numbers laid out Monday-first (Mon…Sun → 2,3,4,5,6,7,1), matching AutomationsView.
     private static let weekdayOrder = [2, 3, 4, 5, 6, 7, 1]
 
-    var body: some View {
+    /// True on the dial design's settings pages, which lay the same settings out their own way.
+    private let dial: Bool
+    init(dial: Bool = false) { self.dial = dial }
+
+    @ViewBuilder private var screen: some View {
+        #if os(iOS)
+        if dial { dialCards } else { classic }
+        #else
+        classic
+        #endif
+    }
+
+    private var classic: some View {
         // #766: retitled to "Alarms" because it now holds BOTH the strap's silent wake-alarm and the
         // evening wind-down reminder, so naming it "Wind-Down" undersold it. One surface, clearly labelled.
         ScreenScaffold(title: "Alarms",
@@ -55,6 +67,10 @@ struct SmartAlarmView: View {
                 windDownCard
             }
         }
+    }
+
+    var body: some View {
+        screen
         .alert(String(localized: "Notifications are off"), isPresented: $showNotifDeniedAlert) {
             Button(String(localized: "Open Settings")) { Self.openNotificationSettings() }
             Button(String(localized: "Not now"), role: .cancel) {}
@@ -781,3 +797,127 @@ struct SmartAlarmView: View {
         }
     }
 }
+
+#if os(iOS)
+// MARK: - The dial design's alarm page
+//
+// The same alarm, reminder and per-day times, with the same re-arming, as the cards above. What it is built
+// from is in StrandiOS/Dial/DialSettingsKit.swift.
+
+extension SmartAlarmView {
+    fileprivate var dialCards: some View {
+        VStack(spacing: DialMetric.gap) {
+            dialAlarm
+            dialEvening
+            dialDays
+        }
+    }
+
+    private var dialAlarm: some View {
+        DialSetCard("Strap alarm", icon: "alarm", blurb: DialBlurb.alarms) {
+            DialSwitch(.alarm, $behavior.smartAlarmEnabled)
+            if behavior.smartAlarmEnabled {
+                if alarmRejectStreak >= 2 {
+                    DialWarning(String(localized: "Your strap keeps reporting a different alarm time than the one NOOP sends, so it won't buzz at your wake time. Resetting the strap in the official WHOOP app clears this. Until then, use your phone's Clock."))
+                } else if !strapAlarmWillArm {
+                    DialWarning(String(localized: "A WHOOP 5 or MG only takes this alarm with Protocol probes on, in Test Centre. Your wake time is saved, but the strap is not armed."))
+                } else if model.whoop5Detected {
+                    DialWarning(String(localized: "On a WHOOP 5 or MG this alarm is experimental and not guaranteed. Keep a backup."))
+                }
+                DialTime(.alarmAt, $behavior.smartAlarmMinutes)
+                DialSet(.alarmDays) { dialWeekdays }
+                if nextStrapAlarm() != nil {
+                    DialSet(plain: {
+                        TimelineView(.periodic(from: .now, by: 60)) { tick in
+                            HStack {
+                                Text(verbatim: strapAlarmCountdown(from: tick.date) ?? "").font(.body.weight(.semibold)).foregroundStyle(DialWorld.charge.ink)
+                                Spacer(minLength: 8)
+                                Text(verbatim: nextStrapAlarmStamp(from: tick.date) ?? "").font(.subheadline).foregroundStyle(DialInk.quiet)
+                            }
+                            .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
+                        }
+                    })
+                }
+                if !model.whoop5Detected { DialDo(.checkAlarm, "applewatch.side.right") { model.ble.getStrapAlarm() } }
+            }
+        }
+        .onChange(of: behavior.smartAlarmEnabled) { _, _ in model.applySmartAlarm() }
+        .onChange(of: behavior.smartAlarmMinutes) { _, _ in model.applySmartAlarm() }
+        .onChange(of: behavior.smartAlarmWeekdays) { _, _ in model.applySmartAlarm() }
+    }
+
+    /// Seven discs, Monday first. All of them lit is the same as none chosen: every day.
+    private var dialWeekdays: some View {
+        HStack(spacing: 0) {
+            ForEach(Self.weekdayOrder, id: \.self) { day in
+                let on = Self.alarmWeekdayIsSelected(day, in: behavior.smartAlarmWeekdays)
+                Button {
+                    behavior.smartAlarmWeekdays = Self.alarmToggledWeekday(day, in: behavior.smartAlarmWeekdays)
+                } label: {
+                    Text(verbatim: Self.alarmWeekdayInitial(day)).font(.subheadline.weight(.semibold))
+                        .foregroundStyle(on ? DialInk.card : DialInk.quiet)
+                        .frame(width: 40, height: 40)
+                        .background(on ? DialWorld.charge.ink : DialInk.track, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(DialPress())
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel(Text(verbatim: Self.weekdayName(day)))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 10)
+    }
+
+    private var dialEvening: some View {
+        DialSetCard("Evening", icon: "moon") {
+            DialSwitch(.winddown, $windDownOn).onChange(of: windDownOn) { _, on in
+                WindDownNudge.setEnabled(on) { outcome in
+                    // Denied by iOS: the reminder could never fire, so the switch goes back and says where to allow it.
+                    if outcome == .denied { windDownOn = false; showNotifDeniedAlert = true }
+                }
+            }
+            if windDownOn {
+                DialTime(.usualwake, Binding(get: { wakeMinutes }, set: { wakeMinutes = $0; WindDownNudge.setWakeMinutes($0) }))
+                DialSet(plain: {
+                    HStack {
+                        Text("Reminder").font(.body).foregroundStyle(DialInk.ink)
+                        Spacer(minLength: 8)
+                        Text(verbatim: dialClock(WindDownNudge.nudgeMinuteOfDay())).font(.body).foregroundStyle(DialInk.quiet).monospacedDigit()
+                    }
+                })
+            }
+        }
+    }
+
+    private var dialDays: some View {
+        DialSetCard("By day", icon: "calendar") {
+            DialSwitch(.perday, $perDayOn).onChange(of: perDayOn) { _, on in
+                // Off clears every day's own time, so the alarm and the reminder go back to the one time.
+                guard !on else { return }
+                for day in 1...7 { WindDownNudge.setWakeOverride(weekday: day, minutes: nil) }
+                overrides = [:]
+                model.applySmartAlarm()
+            }
+            if perDayOn {
+                let rows: [DialSetting] = [.wake0, .wake1, .wake2, .wake3, .wake4, .wake5, .wake6]
+                ForEach(Array(zip(rows, Self.weekdayOrder)), id: \.1) { row, day in
+                    DialTime(row, Binding(get: { overrides[day] ?? (behavior.smartAlarmEnabled ? behavior.smartAlarmMinutes : wakeMinutes) },
+                                          set: { dialOverride(day, $0) }),
+                             clear: overrides[day] == nil ? nil : { dialOverride(day, nil) })
+                }
+            }
+        }
+    }
+
+    private func dialOverride(_ day: Int, _ minutes: Int?) {
+        WindDownNudge.setWakeOverride(weekday: day, minutes: minutes)
+        overrides[day] = minutes
+        model.applySmartAlarm()
+    }
+
+    private func dialClock(_ minutes: Int) -> String {
+        Calendar.current.date(from: DateComponents(hour: minutes / 60, minute: minutes % 60)).map { AppClock.hourMinute($0) } ?? ""
+    }
+}
+#endif

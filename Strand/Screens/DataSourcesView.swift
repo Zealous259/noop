@@ -67,7 +67,11 @@ struct DataSourcesView: View {
     private let broadcastLogSink: LogSink
     @StateObject private var hrBroadcaster: HrBroadcaster
 
-    init() {
+    /// True on the dial design's settings pages, which lay the same settings out their own way.
+    private let dial: Bool
+
+    init(dial: Bool = false) {
+        self.dial = dial
         let sink = LogSink()
         self.broadcastLogSink = sink
         _hrBroadcaster = StateObject(wrappedValue: HrBroadcaster(log: { [weak sink] line in
@@ -78,7 +82,15 @@ struct DataSourcesView: View {
         }))
     }
 
-    var body: some View {
+    @ViewBuilder private var screen: some View {
+        #if os(iOS)
+        if dial { dialCards } else { classic }
+        #else
+        classic
+        #endif
+    }
+
+    private var classic: some View {
         ScreenScaffold(title: "Data Sources",
                        subtitle: "Everything stays on \(Platform.deviceNounPhrase). Bring your history in once, then it's yours.",
                        onRefresh: { await repo.refresh() },
@@ -105,6 +117,10 @@ struct DataSourcesView: View {
                 liveCard.staggeredAppear(index: 9)
             }
         }
+    }
+
+    var body: some View {
+        screen
         .onAppear {
             // Point the broadcaster's diagnostic sink at this screen's `live` so its broadcast-out
             // lifecycle lines land in the same exported strap log the WHOOP path uses (issue #421 parity).
@@ -980,3 +996,93 @@ struct DataSourcesView: View {
         }
     }
 }
+
+#if os(iOS)
+// MARK: - The dial design's import page
+//
+// Every import, with the same pickers and the same parsing, as one row each. The result of the last one
+// shows under its row, the way the cards above show it.
+
+extension DataSourcesView {
+    fileprivate var dialCards: some View {
+        VStack(spacing: DialMetric.gap) {
+            dialImports
+            #if OURA_CLOUD_IMPORT
+            dialOura
+            #endif
+            dialShare
+        }
+    }
+
+    /// One import at a time, whatever it reads.
+    private var dialBusy: Bool {
+        model.hasActiveImport || nutritionImporting || liftingImporting || activityFileImporting || wearableImporting || appleHealthDeleting
+    }
+
+    private var dialImports: some View {
+        DialSetCard("Import", icon: "square.and.arrow.down", blurb: DialBlurb.sources) {
+            row(.importWhoop, "doc.zipper", .whoop, busy: model.isImporting(.whoop), said: model.whoopImportSummary, bad: model.whoopImportFailed,
+                detail: repo.days.isEmpty ? nil : String(localized: "\(repo.days.count) days"))
+            row(.importApple, "heart", .appleHealth, busy: model.isImporting(.appleHealth), said: model.appleHealthImportSummary, bad: model.appleHealthImportFailed)
+            row(.importBand, "figure.walk.motion", .xiaomi, busy: model.isImporting(.xiaomi), said: model.xiaomiImportSummary, bad: model.xiaomiImportFailed)
+            DialGoRow(.bandData, "chart.xyaxis.line") { XiaomiBandView() }
+            row(.importWearable, "circle", .wearable, busy: wearableImporting, said: wearableSummary, bad: wearableFailed)
+            row(.importFood, "fork.knife", .nutrition, busy: nutritionImporting, said: nutritionSummary, bad: nutritionFailed)
+            row(.importLifting, "dumbbell", .lifting, busy: liftingImporting, said: liftingSummary, bad: liftingFailed)
+            row(.importActivity, "point.topleft.down.curvedto.point.bottomright.up", .activityFile, busy: activityFileImporting, said: activityFileSummary, bad: activityFileFailed)
+            DialDo(.removeApple, "trash", busy: appleHealthDeleting, off: dialBusy, removes: true) { confirmDeleteAppleHealth = true }
+            if let said = appleHealthDeletedSummary { DialSaid(said) }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ setting: DialSetting, _ icon: String, _ target: ImportTarget, busy: Bool, said: String?, bad: Bool, detail: String? = nil) -> some View {
+        DialDo(setting, icon, detail: detail, busy: busy, opens: true, off: dialBusy) { presentImporter(target) }
+        if let said { DialSaid(said, bad: bad) }
+    }
+
+    #if OURA_CLOUD_IMPORT
+    private var dialOura: some View {
+        DialSetCard("Oura history", icon: "circle") {
+            DialSet(plain: {
+                Button { oura.connectAndImport(repo: repo) } label: {
+                    DialDoLabel(icon: "square.and.arrow.down", name: oura.isConnected ? String(localized: "Import again") : String(localized: "Import your Oura history"),
+                                busy: oura.busy, opens: false)
+                }
+                .buttonStyle(DialPress()).disabled(oura.busy || !oura.isConfigured)
+            })
+            if oura.isConnected {
+                DialSet(plain: {
+                    Button(role: .destructive) { oura.disconnect(repo: repo) } label: {
+                        DialDoLabel(icon: "xmark.circle", name: String(localized: "Forget Oura access"), opens: false, tint: DialWorld.body.ink)
+                    }
+                    .buttonStyle(DialPress()).disabled(oura.busy)
+                })
+            }
+            if let s = oura.statusText { DialSaid(s) }
+        }
+    }
+    #endif
+
+    private var dialShare: some View {
+        DialSetCard("Share your heart rate", icon: "dot.radiowaves.up.forward") {
+            DialSwitch(.castphone, $broadcastHrEnabled).onChange(of: broadcastHrEnabled) { _, on in
+                if on { hrBroadcaster.start() } else { hrBroadcaster.stop() }
+            }
+            if broadcastHrEnabled {
+                if let note = hrBroadcaster.statusNote {
+                    DialWarning(note)
+                } else if hrBroadcaster.subscriberCount > 0 {
+                    let n = hrBroadcaster.subscriberCount
+                    DialSaid(n == 1 ? String(localized: "1 device reading your heart rate") : String(localized: "\(n) devices reading your heart rate"))
+                } else if let hr = live.heartRate {
+                    DialSaid(String(localized: "Sharing \(hr) bpm. Waiting for a device to pair."))
+                } else {
+                    DialSaid(String(localized: "No live heart rate yet. Open Live to pair your strap."), bad: true)
+                }
+            }
+            DialSwitch(.caststrap, $strapBroadcastHrEnabled).onChange(of: strapBroadcastHrEnabled) { _, on in model.ble.setBroadcastHr(on) }
+        }
+    }
+}
+#endif

@@ -26,7 +26,19 @@ struct BackupSyncView: View {
     @State private var pendingRestore: FolderBackup.Snapshot?
     @State private var confirmRestore = false
 
-    var body: some View {
+    /// True on the dial design's settings pages, which lay the same settings out their own way.
+    private let dial: Bool
+    init(dial: Bool = false) { self.dial = dial }
+
+    @ViewBuilder private var screen: some View {
+        #if os(iOS)
+        if dial { dialCards } else { classic }
+        #else
+        classic
+        #endif
+    }
+
+    private var classic: some View {
         ScreenScaffold(
             title: "Backup & Sync",
             subtitle: "Save a full backup to a folder you choose - point it at Google Drive, iCloud or Dropbox for off-device sync."
@@ -37,6 +49,10 @@ struct BackupSyncView: View {
                 restoreCard
             }
         }
+    }
+
+    var body: some View {
+        screen
         // Result of a backup or a restore.
         .alert(alertTitle, isPresented: $showAlert) {
             Button("OK", role: .cancel) {}
@@ -374,3 +390,32 @@ private struct RestorePickerSheet: View {
         return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000.0))
     }
 }
+
+#if os(iOS)
+// MARK: - The dial design's backup page: the folder half
+//
+// The same folder, schedule and restore as the cards above. The one-file half is in SettingsView.
+
+extension BackupSyncView {
+    fileprivate var dialCards: some View {
+        DialSetCard("To a folder", icon: "folder") {
+            DialDo(.folder, "folder", detail: folderLabel, opens: true, off: busy) { chooseFolder() }
+            if !FolderBackup.useInternalFolder {
+                DialDo(.ownFolder, "iphone", off: busy) { useNoopFolder() }
+            }
+            DialWarning(String(localized: "Backups are not encrypted. If this folder syncs to a cloud, the readable file goes there too."))
+            DialSwitch(.autobackup, $auto)
+                .onChange(of: auto) { _, on in FolderBackup.autoEnabled = on }
+                .disabled(folderLabel == nil)
+            DialPick(.keep, $keep, FolderBackup.keepOptions.map { (value: $0, name: "\($0)") })
+                .onChange(of: keep) { _, n in FolderBackup.keepCount = n }
+            if auto, folderLabel != nil, lastMs > 0,
+               BackupSync.isBackupStale(lastBackupMs: lastMs, nowMs: Int(Date().timeIntervalSince1970 * 1000)) {
+                DialWarning(String(localized: "No backup in a few days. Check that the folder is still there, then back up now."))
+            }
+            DialDo(.backupNow, "icloud.and.arrow.up", detail: lastMs > 0 ? relativeTime(lastMs) : String(localized: "Never"), busy: busy, off: folderLabel == nil) { backupNow() }
+            DialDo(.restore, "arrow.uturn.backward", opens: true, off: folderLabel == nil || busy) { openRestorePicker() }
+        }
+    }
+}
+#endif

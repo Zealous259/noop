@@ -59,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: [light, dark, small, new, pages, tour]
+        set: [light, dark, small, new, pages, settings, tour]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4

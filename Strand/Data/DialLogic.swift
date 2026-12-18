@@ -174,6 +174,19 @@ enum DialLogic {
 
     // MARK: Text
 
+    /// An explanation as its opening sentence and the rest. A first word like "Optional." is not worth a
+    /// line of its own, and neither is a tail of a few words worth hiding.
+    static func opening(_ text: String) -> (first: String, rest: String) {
+        let c = Array(text)
+        var cut = 0
+        for i in c.indices where ".!?".contains(c[i]) && (i + 1 == c.count || c[i + 1].isWhitespace) {
+            cut = i + 1
+            if cut >= 28 { break }
+        }
+        guard cut > 0, c.count - cut >= 24 else { return (text, "") }
+        return (String(c[..<cut]), String(c[cut...]))
+    }
+
     /// "7 h 24 m"
     static func duration(minutes: Double?) -> String? {
         guard let minutes, minutes.isFinite, minutes >= 0 else { return nil }
