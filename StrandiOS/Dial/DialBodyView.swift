@@ -14,6 +14,9 @@ struct DialBodyView: View {
     @AppStorage(HydrationStore.enabledKey) private var hydrationEnabled = false
     @StateObject private var model = DialDayModel()
     @State private var vitality: Double?
+    /// The accessibility text sizes: what sits side by side goes one under the other.
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var large: Bool { typeSize.isAccessibilitySize }
     @State private var fitnessAge: Double?
     @State private var vo2: Double?
     @State private var stress: [DaytimeStress.HourPoint] = []
@@ -50,9 +53,9 @@ struct DialBodyView: View {
         else if off.isEmpty { verdict = String(localized: "All as usual") }
         else if off.count == 1 { verdict = off[0].dialSentence }
         else { verdict = String(localized: "\(off.count) things are off") }
-        return DialReading(score: vitality, text: vitality.map { String(Int($0.rounded())) } ?? "··",
+        return DialReading(score: vitality, text: vitality.map { String(Int($0.rounded())) }, icon: "calendar",
                            label: String(localized: "Vitality"), verdict: verdict,
-                           detail: model.loaded ? (vitality == nil ? String(localized: "Vitality appears after your first full week")
+                           detail: model.loaded ? (vitality == nil ? String(localized: "Starts after a full week")
                                                                    : String(localized: "Vitality updates every week")) : nil)
     }
 
@@ -96,12 +99,12 @@ struct DialBodyView: View {
                 Text(v.dialName).font(.body.weight(.medium)).foregroundStyle(DialInk.ink)
                 Text(v.dialWord).font(.footnote.weight(.semibold)).foregroundStyle(v.value == nil ? DialInk.quiet : tint)
             }
-            .frame(width: 92, alignment: .leading)
-            DialSpark(values: v.sparkline ?? [], tint: tint).frame(height: 34)
+            .frame(width: large ? nil : 92, alignment: .leading)
+            if large { Spacer(minLength: 8) } else { DialSpark(values: v.sparkline ?? [], tint: tint).frame(height: 34) }
             (Text(v.value.map(v.format) ?? "··").font(.title3.bold()).foregroundStyle(DialInk.ink)
                 + Text(verbatim: v.value == nil ? "" : " \(v.unit)").font(.footnote).foregroundStyle(DialInk.quiet))
                 .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
-                .frame(width: 84, alignment: .trailing)
+                .frame(width: large ? nil : 84, alignment: .trailing)
         }
         .padding(.vertical, 12)
         .contentShape(Rectangle())
@@ -136,19 +139,23 @@ struct DialBodyView: View {
         }
     }
 
-    private var ages: some View {
-        HStack(spacing: 10) {
-            tile("Fitness age", fitnessAge.map { fitnessAgeBoundSymbol($0) + String(Int($0.rounded())) }, "fitness_age")
-            tile("VO₂ max", vo2.map { String(Int($0.rounded())) }, "vo2max_est")
-            tile("Charge", model.day.charge.pct.map { String(Int($0.rounded())) }, HeroRingMetric.charge)
+    /// Only the ones with a number: an empty tile says nothing.
+    @ViewBuilder private var ages: some View {
+        let charge = model.day.charge.pct
+        if fitnessAge != nil || vo2 != nil || charge != nil {
+            HStack(spacing: 10) {
+                if let fitnessAge { tile("Fitness age", fitnessAgeBoundSymbol(fitnessAge) + String(Int(fitnessAge.rounded())), "fitness_age") }
+                if let vo2 { tile("VO₂ max", String(Int(vo2.rounded())), "vo2max_est") }
+                if let charge { tile("Charge", String(Int(charge.rounded())), HeroRingMetric.charge) }
+            }
         }
     }
 
-    private func tile(_ name: LocalizedStringKey, _ value: String?, _ key: String) -> some View {
+    private func tile(_ name: LocalizedStringKey, _ value: String, _ key: String) -> some View {
         NavigationLink(value: TabRoute.metric(key)) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(name).font(.subheadline.weight(.medium)).foregroundStyle(DialInk.quiet).lineLimit(1).minimumScaleFactor(0.7)
-                Text(value ?? "··").font(.system(size: 30, weight: .bold)).tracking(-1).foregroundStyle(DialInk.ink).lineLimit(1)
+                Text(verbatim: value).font(.system(size: 30, weight: .bold)).tracking(-1).foregroundStyle(DialInk.ink).lineLimit(1)
             }
             .dialCard(padding: 14)
         }

@@ -180,7 +180,7 @@ struct SleepView: View {
                         // Customize sits at the end of the hero (not floating in a blank band).
                         restHero(resolved)
                             .padding(.horizontal, -16)
-                            .padding(.top, -24)
+                            .padding(.top, DialDesign.isOn ? -4 : -24)
                             .staggeredAppear(index: 0)
                         alarmsEntry
                         // #sleep-layout: the analytical cards render in the user's saved order minus the

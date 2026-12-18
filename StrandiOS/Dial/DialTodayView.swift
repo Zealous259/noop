@@ -15,6 +15,9 @@ struct DialTodayView: View {
     @StateObject private var model = DialDayModel()
     @State private var offset = 0
     @State private var picking = false
+    /// The accessibility text sizes: what sits side by side goes one under the other.
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var large: Bool { typeSize.isAccessibilitySize }
 
     private var day: DialDayModel.Day { model.day }
     private var effortScale: EffortScale { UnitPrefs.resolveEffortScale(effortScaleRaw) }
@@ -29,7 +32,9 @@ struct DialTodayView: View {
         } cards: {
             HealthAlertBanner()
             ActiveWorkoutIndicatorSection()
-            HStack(alignment: .top, spacing: DialMetric.gap) { restCard; effortCard }
+            let pair = large ? AnyLayout(VStackLayout(spacing: DialMetric.gap))
+                             : AnyLayout(HStackLayout(alignment: .top, spacing: DialMetric.gap))
+            pair { restCard; effortCard }
                 .fixedSize(horizontal: false, vertical: true)
             heartCard
             bodyCard
@@ -47,8 +52,17 @@ struct DialTodayView: View {
     private var reading: DialReading {
         let pct = day.charge.pct
         let verdict = DialLogic.verdict(level: day.readiness?.level ?? .insufficient, charge: pct)
+        // The first nights count up to a baseline; the fins show how far along that is, lying low, so it
+        // cannot be taken for a score.
+        if case .calibrating(let nights) = day.charge {
+            let need = Baselines.minNightsSeed, have = min(max(0, nights), need)
+            return DialReading(text: "\(have)/\(need)", label: String(localized: "nights"),
+                               target: have > 0 ? 0...(Double(have) / Double(need) * 100) : nil,
+                               verdict: model.loaded ? DialLogic.title(verdict) : " ",
+                               detail: String(localized: "Charge starts after \(need) nights"))
+        }
         return DialReading(score: pct,
-                           text: pct.map { String(Int($0.rounded())) } ?? "··",
+                           text: pct.map { String(Int($0.rounded())) }, icon: "moon.zzz",
                            label: String(localized: "Charge"),
                            verdict: model.loaded ? DialLogic.title(verdict) : " ",
                            detail: detail)
@@ -61,9 +75,7 @@ struct DialTodayView: View {
             return DialLogic.comparison(today: pct, yesterday: day.previousCharge)
         case .carried(_, let caption):
             return caption
-        case .calibrating:
-            return day.charge.calibrationDetail
-        case .noData:
+        case .calibrating, .noData:
             return model.loaded ? String(localized: "Wear the strap tonight for a score") : nil
         }
     }
@@ -237,7 +249,7 @@ struct DialTodayView: View {
     }
 
     private func bigNumber(_ text: String?) -> some View {
-        Text(text ?? "··").font(.system(size: 42, weight: .bold)).tracking(-1.6)
+        Text(text ?? " ").font(.system(size: 42, weight: .bold)).tracking(-1.6)
             .foregroundStyle(DialInk.ink).lineLimit(1).minimumScaleFactor(0.6)
             .contentTransition(.numericText())
     }

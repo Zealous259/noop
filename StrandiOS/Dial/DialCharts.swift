@@ -182,10 +182,13 @@ struct DialLoadChart: View {
         Canvas { ctx, size in
             guard points.count > 1 else { return }
             let peaks: [Double] = points.map { max($0.acuteLoad, $0.chronicLoad * 1.3) }
-            let hi: Double = max(peaks.max() ?? 1, 1) * 1.05
+            let floors: [Double] = points.map { min($0.acuteLoad, $0.chronicLoad * 0.8) }
+            let hi: Double = max(peaks.max() ?? 1, 1) * 1.04
+            let lo: Double = max(0, (floors.min() ?? 0) * 0.94)
+            let span: Double = max(hi - lo, 1)
             let wide: CGFloat = size.width - 12, tall: CGFloat = size.height - 10, steps = CGFloat(points.count - 1)
             let x: (Int) -> CGFloat = { i in CGFloat(i) / steps * wide + 2 }
-            let y: (Double) -> CGFloat = { v in size.height - 4 - CGFloat(v / hi) * tall }
+            let y: (Double) -> CGFloat = { v in size.height - 4 - CGFloat((v - lo) / span) * tall }
             var band = Path()
             for (i, p) in points.enumerated() {
                 let q = CGPoint(x: x(i), y: y(p.chronicLoad * 1.3))
@@ -218,7 +221,8 @@ struct DialSpark: View {
 
     var body: some View {
         Canvas { ctx, size in
-            guard values.count > 1, let lo = values.min(), let hi = values.max() else { return }
+            // Two or three nights make a slanted line that looks like a trend and is not one.
+            guard values.count > 3, let lo = values.min(), let hi = values.max() else { return }
             let span = max(hi - lo, 0.0001)
             let wide: CGFloat = size.width - 10, tall: CGFloat = size.height - 12, steps = CGFloat(values.count - 1)
             let pt: (Int) -> CGPoint = { i in

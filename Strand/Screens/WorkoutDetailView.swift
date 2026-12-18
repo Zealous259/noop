@@ -29,6 +29,8 @@ import MapKit
 
 struct WorkoutDetailView: View {
     let row: WorkoutRow
+    /// Off when the page is pushed, where the back button already closes it.
+    var showsDone = true
 
     @EnvironmentObject private var repo: Repository
     @StateObject private var profile = ProfileStore()
@@ -95,8 +97,10 @@ struct WorkoutDetailView: View {
         }
         .toolbar {
             // A Done affordance for the sheet on both platforms (iOS gets the grabber too).
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Done") { dismiss() }
+            if showsDone {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
             }
         }
         .task { await load() }

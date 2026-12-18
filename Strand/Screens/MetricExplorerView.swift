@@ -1057,7 +1057,7 @@ struct MetricDetailView: View {
                 // Custom background image (#custom-background) OVERRIDES the sky, full-bleed.
                 if backgroundStore.isActive {
                     BackgroundImageBackdrop()
-                } else if showDayCycleBackground {
+                } else if showDayCycleBackground && !DialDesign.isOn {
                     LiquidSkyStatic(hour: nil, settleStrength: skyBehindCards ? 0.78 : 1)
                         .frame(maxWidth: .infinity)
                         .frame(height: skyBehindCards ? nil : 240, alignment: .top)

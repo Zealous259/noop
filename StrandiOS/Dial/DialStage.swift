@@ -10,13 +10,32 @@ import StrandDesign
 struct DialReading: Equatable {
     /// 0 to 100, or nil when there is no honest score to draw.
     var score: Double?
-    /// The number as printed. Effort can be shown on a 0 to 21 scale while the fins stay out of 100.
-    var text: String
+    /// The number as printed, nil when there is none. Effort can be shown on a 0 to 21 scale while the fins
+    /// stay out of 100.
+    var text: String?
+    /// Stands in the dial when there is no number.
+    var icon = "hourglass"
     var label: String
     var target: ClosedRange<Double>? = nil
     var verdict: String
     var detail: String?
 }
+
+/// Where the page has scrolled to, so the strip behind the clock can match what is under it.
+private struct DialScroll: Equatable {
+    var stage: CGFloat = 0
+    var sheet: CGFloat = .greatestFiniteMagnitude
+}
+
+private struct DialScrollKey: PreferenceKey {
+    static let defaultValue = DialScroll()
+    static func reduce(value: inout DialScroll, nextValue: () -> DialScroll) {
+        let n = nextValue()
+        value = DialScroll(stage: min(value.stage, n.stage), sheet: min(value.sheet, n.sheet))
+    }
+}
+
+private enum DialCover { case none, stage, page }
 
 struct DialPage<Title: View, Action: View, Cards: View>: View {
     let world: DialWorld
@@ -29,6 +48,8 @@ struct DialPage<Title: View, Action: View, Cards: View>: View {
     @ViewBuilder var cards: () -> Cards
 
     @Environment(\.scrollToTopSignal) private var scrollToTopSignal
+    @State private var cover = DialCover.none
+    private static var space: String { "dial.scroll" }
     private static var topID: String { "dial.top" }
     private static var bottomID: String { "dial.bottom" }
 
@@ -41,6 +62,10 @@ struct DialPage<Title: View, Action: View, Cards: View>: View {
                         Color.clear.frame(height: 0).id(Self.topID)
                         DialStage(world: world, reading: reading, scale: k, safeTop: geo.safeAreaInsets.top,
                                   title: title, action: action)
+                            .background(GeometryReader { g in
+                                Color.clear.preference(key: DialScrollKey.self,
+                                                       value: DialScroll(stage: g.frame(in: .named(Self.space)).minY))
+                            })
                             .contentShape(Rectangle())
                             .simultaneousGesture(dayFlick, including: onDayStep == nil ? .subviews : .all)
                         VStack(spacing: DialMetric.gap) {
@@ -53,6 +78,10 @@ struct DialPage<Title: View, Action: View, Cards: View>: View {
                             .frame(maxWidth: 700)
                             .frame(maxWidth: .infinity)
                             .frame(minHeight: geo.size.height * 0.55, alignment: .top)
+                            .background(GeometryReader { g in
+                                Color.clear.preference(key: DialScrollKey.self,
+                                                       value: DialScroll(sheet: g.frame(in: .named(Self.space)).minY))
+                            })
                             .background(
                                 DialInk.page,
                                 in: UnevenRoundedRectangle(topLeadingRadius: DialMetric.sheetRadius,
@@ -61,6 +90,12 @@ struct DialPage<Title: View, Action: View, Cards: View>: View {
                     }
                     .background(world.stage)
                 }
+                .coordinateSpace(name: Self.space)
+                .onPreferenceChange(DialScrollKey.self) { at in
+                    let next: DialCover = at.sheet < geo.safeAreaInsets.top + 8 ? .page : (at.stage < -6 ? .stage : .none)
+                    if next != cover { cover = next }
+                }
+                .overlay(alignment: .top) { clockStrip(height: geo.safeAreaInsets.top + 12) }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 .refreshable { await onRefresh() }
                 // Pulling down shows more stage; running off the end shows more page.
@@ -83,6 +118,20 @@ struct DialPage<Title: View, Action: View, Cards: View>: View {
                 }
             }
         }
+    }
+
+    /// Keeps the clock readable once the page moves: the stage's colour while the stage is under it, the
+    /// page's once the cards are.
+    private func clockStrip(height: CGFloat) -> some View {
+        Rectangle()
+            .fill(cover == .page ? DialInk.page : world.stageTop)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.7),
+                                         .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+            .frame(height: height)
+            .opacity(cover == .none ? 0 : 1)
+            .animation(.easeOut(duration: 0.16), value: cover)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var dayFlick: some Gesture {
@@ -161,10 +210,15 @@ private struct DialStage<Title: View, Action: View>: View {
     private var dial: some View {
         Button { if !still, lit > 0 { replay += 1 } } label: {
             VStack(spacing: 2) {
-                DialCount(value: counted, goal: reading.score ?? 0, text: reading.text)
-                    .font(.system(size: 88 * scale, weight: .bold)).tracking(-4 * scale)
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                    .frame(width: 190 * scale)
+                if let text = reading.text {
+                    DialCount(value: counted, goal: reading.score ?? 0, text: text)
+                        .font(.system(size: 88 * scale, weight: .bold)).tracking(-4 * scale)
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                        .frame(width: 190 * scale)
+                } else {
+                    Image(systemName: reading.icon).font(.system(size: 50 * scale, weight: .semibold))
+                        .frame(height: 84 * scale)
+                }
                 Text(reading.label).font(.headline)
             }
             .offset(y: 16 * scale)
@@ -173,7 +227,7 @@ private struct DialStage<Title: View, Action: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(reading.label), \(reading.text)"))
+        .accessibilityLabel(Text("\(reading.label), \(reading.text ?? String(localized: "no score yet"))"))
         .accessibilityAddTraits(.updatesFrequently)
     }
 

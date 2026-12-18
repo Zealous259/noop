@@ -15,6 +15,9 @@ struct DialTrainView: View {
     @State private var zones: [Double] = []
     @State private var load: [TrainingLoadEngine.Point] = []
     @State private var guided = false
+    /// The accessibility text sizes: what sits side by side goes one under the other.
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var large: Bool { typeSize.isAccessibilitySize }
     @AppStorage(LiveSessionPrefs.betaKey) private var guidedSessions = true
 
     private var effortScale: EffortScale { UnitPrefs.resolveEffortScale(effortScaleRaw) }
@@ -47,7 +50,7 @@ struct DialTrainView: View {
         } else {
             verdict = String(localized: "No target yet")
         }
-        return DialReading(score: e, text: e.map { DialEffortWords.number($0, scale: effortScale) } ?? "··",
+        return DialReading(score: e, text: e.map { DialEffortWords.number($0, scale: effortScale) }, icon: "figure.run",
                            label: String(localized: "Effort"), target: target, verdict: verdict,
                            detail: target.map { String(localized: "Aim for \(DialEffortWords.band($0, scale: effortScale)) today") }
                                ?? (model.loaded ? String(localized: "Your target follows your first Charge") : nil))
@@ -83,7 +86,7 @@ struct DialTrainView: View {
     // MARK: Cards
 
     private var starts: some View {
-        HStack(spacing: 10) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: large ? 2 : 4), spacing: 10) {
             start("waveform.path.ecg", "Live", .live)
             start("dumbbell", "Lift", .liftLog)
             start("timer", "Intervals", .intervals)
@@ -97,6 +100,7 @@ struct DialTrainView: View {
                 Image(systemName: icon).font(.system(size: 22, weight: .medium)).foregroundStyle(DialWorld.effort.ink).frame(height: 26)
                 Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(DialInk.ink).lineLimit(1).minimumScaleFactor(0.7)
             }
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .background(DialInk.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -124,7 +128,7 @@ struct DialTrainView: View {
                             Text(row.sport).font(.headline).foregroundStyle(DialInk.ink)
                             Text(line(row)).font(.subheadline).foregroundStyle(DialInk.quiet)
                         }
-                        .lineLimit(1)
+                        .lineLimit(large ? 3 : 1)
                         Spacer(minLength: 8)
                         Text(row.strain.map { DialEffortWords.number($0, scale: effortScale) } ?? "")
                             .font(.title2.bold()).foregroundStyle(DialInk.ink).monospacedDigit()
@@ -151,7 +155,6 @@ struct DialTrainView: View {
                         ? String(localized: "Today \(AppClock.hourMinute(date))")
                         : date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(AppLanguage.activeLocale))]
         if let t = DialLogic.duration(minutes: (row.durationS ?? Double(max(0, row.endTs - row.startTs))) / 60) { parts.append(t) }
-        if let hr = row.avgHr { parts.append(String(localized: "\(hr) bpm")) }
         return parts.joined(separator: ", ")
     }
 
@@ -213,7 +216,7 @@ struct DialWorkoutHost: View {
     var body: some View {
         Group {
             if let row {
-                WorkoutDetailView(row: row)
+                WorkoutDetailView(row: row, showsDone: false)
             } else if looked {
                 ContentUnavailableView("This session is gone", systemImage: "figure.run")
             } else {

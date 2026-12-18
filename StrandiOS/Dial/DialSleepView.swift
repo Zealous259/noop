@@ -14,6 +14,9 @@ struct DialSleepView: View {
     @AppStorage(DayCycleMode.storageKey) private var dayCycleRaw = DayCycleMode.sleepOnset.rawValue
     @StateObject private var model = DialDayModel()
     @State private var ledger: SleepDebtLedger?
+    /// The accessibility text sizes: what sits side by side goes one under the other.
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var large: Bool { typeSize.isAccessibilitySize }
 
     private var night: Night? { model.day.night }
 
@@ -46,7 +49,7 @@ struct DialSleepView: View {
         if let night, let pct = SleepModel.efficiencyPct(night, today: repo.today) {
             parts.append(String(localized: "\(Int(pct.rounded()))% efficient"))
         }
-        return DialReading(score: rest, text: rest.map { String(Int($0.rounded())) } ?? "··",
+        return DialReading(score: rest, text: rest.map { String(Int($0.rounded())) }, icon: "moon.zzz",
                            label: String(localized: "Rest"),
                            verdict: model.loaded ? DialLogic.restTitle(rest) : " ",
                            detail: parts.isEmpty ? (model.loaded ? String(localized: "Last night has not synced yet") : nil)
@@ -95,14 +98,11 @@ struct DialSleepView: View {
                     }
                     .font(.headline).foregroundStyle(DialInk.ink).monospacedDigit()
                     DialNightStrip(intervals: night.intervals, lane: 27, bar: 21)
-                    HStack(alignment: .top) {
-                        stage(.deep, "Deep", night.stages.deep)
-                        Spacer(minLength: 4)
-                        stage(.rem, "REM", night.stages.rem)
-                        Spacer(minLength: 4)
-                        stage(.light, "Light", night.stages.light)
-                        Spacer(minLength: 4)
-                        stage(.awake, "Awake", night.stages.awake)
+                    if large {
+                        LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
+                                  alignment: .leading, spacing: 14) { stages(night) }
+                    } else {
+                        HStack(alignment: .top, spacing: 4) { stages(night) }
                     }
                 } else {
                     DialCardHead(icon: "moon", title: "Last night", tint: DialWorld.rest.ink) { EmptyView() }
@@ -116,6 +116,13 @@ struct DialSleepView: View {
         .accessibilityHint("Opens the full night, where you can correct it")
     }
 
+    @ViewBuilder private func stages(_ night: Night) -> some View {
+        stage(.deep, "Deep", night.stages.deep)
+        stage(.rem, "REM", night.stages.rem)
+        stage(.light, "Light", night.stages.light)
+        stage(.awake, "Awake", night.stages.awake)
+    }
+
     private func stage(_ s: SleepStage, _ name: LocalizedStringKey, _ minutes: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
@@ -125,6 +132,7 @@ struct DialSleepView: View {
             Text(DialLogic.duration(minutes: minutes) ?? "··").font(.body.weight(.semibold)).foregroundStyle(DialInk.ink).monospacedDigit()
         }
         .lineLimit(1).minimumScaleFactor(0.75)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 

@@ -317,8 +317,7 @@ struct RootTabView: View {
     }
 
     #if DEBUG
-    /// Screenshots only: `--dial-tab 0...3` picks a tab, `--dial-push strap|trends|settings|hrv|workout` opens a
-    /// screen on it, and `--dial-push tour` opens every screen the old More list had, one after another.
+    /// Screenshots only: `--dial-tab 0...3` picks a tab, `--dial-push` opens a screen on it (the cases below), and `--dial-push tour` opens every screen the old More list had, one after another.
     private func applyDialDemoArguments() {
         let args = CommandLine.arguments
         func value(_ flag: String) -> String? {
@@ -331,6 +330,11 @@ struct RootTabView: View {
         case "trends":   tabPaths[selectedTab].append(DialRoute.trends)
         case "settings": tabPaths[selectedTab].append(DialRoute.screen(.settings))
         case "hrv":      tabPaths[selectedTab].append(TabRoute.metric("hrv"))
+        case "charge":   tabPaths[selectedTab].append(TabRoute.metric(HeroRingMetric.charge))
+        case "sleep":    tabPaths[selectedTab].append(TabRoute.sleep)
+        case "day":      tabPaths[selectedTab].append(TabRoute.fullDayChart)
+        case "stress":   tabPaths[selectedTab].append(TabRoute.stress)
+        case "coupled":  tabPaths[selectedTab].append(TabRoute.coupled)
         case "workout":
             Task {
                 for _ in 0..<120 {

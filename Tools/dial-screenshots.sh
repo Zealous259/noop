@@ -3,7 +3,7 @@
 # Screenshot the dial design in the iOS simulator on synthetic data. Fails if the app dies on any screen.
 #
 # Usage:
-#   Tools/dial-screenshots.sh path/to/NOOP.app path/to/output light|dark|small|new|tour
+#   Tools/dial-screenshots.sh path/to/NOOP.app path/to/output light|dark|small|new|pages|tour
 
 set -euo pipefail
 
@@ -79,15 +79,23 @@ SETTLE=25 shoot "$SET-0-first" ${SEED[@]+"${SEED[@]}"}   # the first launch writ
 case "$SET" in
   light)
     tabs light
-    tabs light-end --dial-bottom
-    shoot light-5-strap    --dial-push strap
-    shoot light-6-hrv      --dial-tab 3 --dial-push hrv
-    shoot light-7-workout  --dial-tab 2 --dial-push workout ;;
+    tabs light-end --dial-bottom ;;
+  pages)
+    shoot pages-1-strap    --dial-push strap
+    shoot pages-2-charge   --dial-push charge
+    shoot pages-3-day      --dial-push day
+    shoot pages-4-sleep    --dial-tab 1 --dial-push sleep
+    shoot pages-5-coupled  --dial-tab 1 --dial-push coupled
+    shoot pages-6-workout  --dial-tab 2 --dial-push workout
+    shoot pages-7-hrv      --dial-tab 3 --dial-push hrv
+    shoot pages-8-stress   --dial-tab 3 --dial-push stress
+    xcrun simctl ui "$UDID" appearance dark
+    shoot pages-dark-sleep --dial-tab 1 --dial-push sleep
+    shoot pages-dark-charge --dial-push charge ;;
   dark)
     tabs dark
     tabs dark-end --dial-bottom
-    shoot dark-5-strap     --dial-push strap
-    shoot dark-7-workout   --dial-tab 2 --dial-push workout ;;
+    shoot dark-5-strap     --dial-push strap ;;
   small)
     tabs small
     tabs small-end --dial-bottom
