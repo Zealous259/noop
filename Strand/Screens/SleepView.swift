@@ -163,7 +163,7 @@ struct SleepView: View {
                        // re-evaluates this heavy body.
                        onRefresh: { await repo.refresh() },
                        lazy: true,
-                       topBackground: resolved == nil ? nil : AnyView(sleepTopBackground)) {
+                       topBackground: resolved == nil || DialDesign.isOn ? nil : AnyView(sleepNightTopBackground)) {
             Group {
                 if let resolved {
                     // Each top-level section fades + rises in sequence on first appear (Reduce-Motion safe).
@@ -179,11 +179,11 @@ struct SleepView: View {
                         // in the upper band; the night scene itself is the fixed topBackground.
                         // Customize sits at the end of the hero (not floating in a blank band).
                         restHero(resolved)
-                            .padding(.horizontal, -16)
-                            .padding(.top, DialDesign.isOn ? -4 : -24)
+                            .padding(.horizontal, DialDesign.isOn ? 0 : -16)
+                            .padding(.top, DialDesign.isOn ? 10 : -24)
+                            .background { dialHeroCard }
                             .staggeredAppear(index: 0)
                         alarmsEntry
-                            .background(alignment: .top) { dialSheet }
                         // #sleep-layout: the analytical cards render in the user's saved order minus the
                         // hidden set, below the pinned Rest hero. Reordered via the Arrange sheet.
                         ForEach(Array(sleepVisibleSections.enumerated()), id: \.element) { idx, section in
@@ -591,36 +591,14 @@ struct SleepView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The dial design stands the header on the Sleep tab's own colour; the classic one on the night scene.
-    @ViewBuilder private var sleepTopBackground: some View {
+    /// In the dial design the header is a card in the Sleep tab's colour, like the one that opens the Strap page.
+    /// It starts below the clock on purpose: a colour behind the clock leaves its contrast to the system.
+    @ViewBuilder private var dialHeroCard: some View {
         #if os(iOS)
         if DialDesign.isOn {
-            // Deep at the top, so the system picks a white clock and back button in light mode too. It stops well
-            // above the tab bar: the page fades out down there and would let the colour through.
-            DialWorld.rest.stage
-                .overlay(LinearGradient(colors: [.black.opacity(0.46), .black.opacity(0)], startPoint: .top, endPoint: .center))
-                .frame(height: 600)
-                .accessibilityHidden(true)
-        } else {
-            sleepNightTopBackground
-        }
-        #else
-        sleepNightTopBackground
-        #endif
-    }
-
-    /// In the dial design the cards ride on a sheet over that colour, as they do on the tabs. Painted behind the
-    /// first card and down past the end of the page, so the page's own layout is untouched.
-    @ViewBuilder private var dialSheet: some View {
-        #if os(iOS)
-        if DialDesign.isOn {
-            UnevenRoundedRectangle(topLeadingRadius: DialMetric.sheetRadius, topTrailingRadius: DialMetric.sheetRadius,
-                                   style: .continuous)
-                .fill(StrandPalette.surfaceBase)
-                .frame(height: 12_000)
-                .padding(.horizontal, -NoopMetrics.screenHPadding)
-                .offset(y: -16)
-                .allowsHitTesting(false)
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .fill(DialWorld.rest.stage)
+                .shadow(color: .black.opacity(0.18), radius: 14, y: 10)
                 .accessibilityHidden(true)
         }
         #endif
