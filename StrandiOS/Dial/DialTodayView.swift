@@ -64,7 +64,7 @@ struct DialTodayView: View {
         return DialReading(score: pct,
                            text: pct.map { String(Int($0.rounded())) }, icon: model.loaded ? "moon.zzz" : nil,
                            label: String(localized: "Charge"),
-                           verdict: model.loaded ? DialLogic.title(verdict) : " ",
+                           verdict: !model.loaded ? " " : day.isToday ? DialLogic.title(verdict) : DialLogic.pastTitle(charge: pct),
                            detail: detail)
     }
 
@@ -72,11 +72,13 @@ struct DialTodayView: View {
     private var detail: String? {
         switch day.charge {
         case .scored(let pct):
-            return DialLogic.comparison(today: pct, yesterday: day.previousCharge)
+            return DialLogic.comparison(today: pct, yesterday: day.previousCharge, isToday: day.isToday)
         case .carried(_, let caption):
             return caption
         case .calibrating, .noData:
-            return model.loaded ? String(localized: "Wear the strap tonight for a score") : " "
+            guard model.loaded else { return " " }
+            if day.isToday { return String(localized: "Wear the strap tonight for a score") }
+            return day.night == nil ? String(localized: "No night recorded") : String(localized: "Not enough to score that night")
         }
     }
 
@@ -153,7 +155,7 @@ struct DialTodayView: View {
     }
 
     private var effortCard: some View {
-        let target = DialLogic.effortTarget(charge: day.charge.pct)
+        let target = DialLogic.effortTarget(charge: day.charge.pct, level: day.readiness?.level ?? .insufficient)
         return NavigationLink(value: TabRoute.metric(HeroRingMetric.effort)) {
             VStack(alignment: .leading, spacing: 8) {
                 DialCardHead(icon: "figure.run", title: "Effort", tint: DialWorld.effort.ink) {
@@ -184,7 +186,7 @@ struct DialTodayView: View {
                 if !model.loaded {
                     DialLoading()
                 } else if day.bars.isEmpty {
-                    Text("Your heart rate fills in as the strap syncs")
+                    Text(day.isToday ? "Your heart rate fills in as the strap syncs" : "No heart rate that day")
                         .font(.subheadline).foregroundStyle(DialInk.quiet)
                         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                 } else {
@@ -287,6 +289,7 @@ enum DialEffortWords {
 
     static func band(_ t: ClosedRange<Double>, scale: EffortScale) -> String {
         let lo = UnitFormatter.effortValue(t.lowerBound, scale: scale), hi = UnitFormatter.effortValue(t.upperBound, scale: scale)
+        if t.lowerBound <= 0 { return String(localized: "under \(Int(hi.rounded()))") }
         return String(localized: "\(Int(lo.rounded())) to \(Int(hi.rounded()))")
     }
 

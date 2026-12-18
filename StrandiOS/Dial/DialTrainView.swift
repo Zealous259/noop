@@ -21,7 +21,9 @@ struct DialTrainView: View {
     @AppStorage(LiveSessionPrefs.betaKey) private var guidedSessions = true
 
     private var effortScale: EffortScale { UnitPrefs.resolveEffortScale(effortScaleRaw) }
-    private var target: ClosedRange<Double>? { DialLogic.effortTarget(charge: model.day.charge.pct) }
+    private var target: ClosedRange<Double>? {
+        DialLogic.effortTarget(charge: model.day.charge.pct, level: model.day.readiness?.level ?? .insufficient)
+    }
 
     var body: some View {
         DialPage(world: .effort, reading: reading, onRefresh: refresh) {

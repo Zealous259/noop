@@ -34,6 +34,16 @@ final class DialLogicTests: XCTestCase {
 
     // MARK: Comparison
 
+    func testAnOlderDayIsDescribedNotAdvised() {
+        XCTAssertEqual(DialLogic.pastTitle(charge: 67), "Well charged")
+        XCTAssertEqual(DialLogic.pastTitle(charge: 66.9), "Half charged")
+        XCTAssertEqual(DialLogic.pastTitle(charge: 33.9), "Low on charge")
+        XCTAssertEqual(DialLogic.pastTitle(charge: nil), "No score")
+        XCTAssertEqual(DialLogic.comparison(today: 58, yesterday: 43, isToday: false), "15 better than the day before")
+        XCTAssertEqual(DialLogic.comparison(today: 36, yesterday: 50, isToday: false), "14 lower than the day before")
+        XCTAssertEqual(DialLogic.comparison(today: 50, yesterday: 50, isToday: false), "Same as the day before")
+    }
+
     func testComparisonUsesTheRoundedNumbersOnScreen() {
         // 71.6 shows as 72 and 63.4 as 63, so the words must say 9, not 8.
         XCTAssertEqual(DialLogic.comparison(today: 71.6, yesterday: 63.4), "9 better than yesterday")
@@ -48,12 +58,26 @@ final class DialLogicTests: XCTestCase {
     func testTargetIsTheCoupledBandOnTheHundredScale() throws {
         for charge in [10.0, 50, 90] {
             let band = try XCTUnwrap(CoupledView.optimalStrainRange(recovery: charge))
-            let target = try XCTUnwrap(DialLogic.effortTarget(charge: charge))
+            let target = try XCTUnwrap(DialLogic.effortTarget(charge: charge, level: .balanced))
             XCTAssertEqual(target.lowerBound, Double(band.lowerBound) / 21 * 100, accuracy: 0.001)
             XCTAssertEqual(target.upperBound, Double(band.upperBound) / 21 * 100, accuracy: 0.001)
             XCTAssertLessThanOrEqual(target.upperBound, 100)
         }
-        XCTAssertNil(DialLogic.effortTarget(charge: nil))
+        XCTAssertNil(DialLogic.effortTarget(charge: nil, level: .balanced))
+    }
+
+    func testTheTargetNeverAsksForMoreThanTheWordsAdvise() throws {
+        let low = try XCTUnwrap(CoupledView.optimalStrainRange(recovery: 20))
+        let ceiling = Double(low.upperBound) / 21 * 100
+        for charge in [20.0, 50, 90] {
+            let easy = try XCTUnwrap(DialLogic.effortTarget(charge: charge, level: .strained))
+            XCTAssertEqual(easy.lowerBound, Double(low.lowerBound) / 21 * 100, accuracy: 0.001)
+            XCTAssertEqual(easy.upperBound, ceiling, accuracy: 0.001)
+            let rest = try XCTUnwrap(DialLogic.effortTarget(charge: charge, level: .rundown))
+            XCTAssertEqual(rest.lowerBound, 0)
+            XCTAssertEqual(rest.upperBound, ceiling, accuracy: 0.001)
+            XCTAssertEqual(DialLogic.effortState(0, target: rest), .inside)
+        }
     }
 
     func testEffortStateAtTheEdgesOfTheBand() {

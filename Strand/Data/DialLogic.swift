@@ -50,6 +50,16 @@ enum DialLogic {
         }
     }
 
+    /// What the Today stage says about a day that is over: how charged it was, never advice for it.
+    static func pastTitle(charge: Double?) -> String {
+        guard let charge else { return String(localized: "No score") }
+        switch charge {
+        case 67...:   return String(localized: "Well charged")
+        case 34..<67: return String(localized: "Half charged")
+        default:      return String(localized: "Low on charge")
+        }
+    }
+
     /// The Sleep stage's words for a Rest score.
     static func restTitle(_ score: Double?) -> String {
         guard let score else { return String(localized: "No night yet") }
@@ -62,9 +72,15 @@ enum DialLogic {
     }
 
     /// "9 better than yesterday". Nil when either day is missing, so nothing is compared with a guess.
-    static func comparison(today: Double?, yesterday: Double?) -> String? {
+    /// The day before an older day is not yesterday, so the words change with it.
+    static func comparison(today: Double?, yesterday: Double?, isToday: Bool = true) -> String? {
         guard let today, let yesterday else { return nil }
         let d = Int(today.rounded()) - Int(yesterday.rounded())
+        guard isToday else {
+            if d == 0 { return String(localized: "Same as the day before") }
+            return d > 0 ? String(localized: "\(d) better than the day before")
+                         : String(localized: "\(-d) lower than the day before")
+        }
         if d == 0 { return String(localized: "Same as yesterday") }
         return d > 0 ? String(localized: "\(d) better than yesterday")
                      : String(localized: "\(-d) lower than yesterday")
@@ -74,9 +90,14 @@ enum DialLogic {
 
     /// Today's Effort band on the 0 to 100 axis, from the SAME approved Charge mapping the Coupled view
     /// shows (`CoupledView.optimalStrainRange`, a 0 to 21 band). One mapping, two axes.
-    @MainActor static func effortTarget(charge: Double?) -> ClosedRange<Double>? {
-        guard let band = CoupledView.optimalStrainRange(recovery: charge) else { return nil }
-        return (Double(band.lowerBound) / 21 * 100)...(Double(band.upperBound) / 21 * 100)
+    ///
+    /// On a day the verdict calls easy it is the lowest band whatever the Charge, and on a rest day only that
+    /// band's ceiling, so the target never asks for what the words advise against.
+    @MainActor static func effortTarget(charge: Double?, level: ReadinessEngine.Level) -> ClosedRange<Double>? {
+        let says = verdict(level: level, charge: charge)
+        let gentle = says == .easy || says == .rest
+        guard let band = CoupledView.optimalStrainRange(recovery: gentle ? charge.map { min($0, 33) } : charge) else { return nil }
+        return (says == .rest ? 0 : Double(band.lowerBound) / 21 * 100)...(Double(band.upperBound) / 21 * 100)
     }
 
     enum EffortState: Equatable { case below(Double), inside, above }
