@@ -20,7 +20,6 @@ enum DialDesign {
     }
 }
 
-@MainActor
 enum DialLogic {
 
     // MARK: Verdicts
@@ -75,7 +74,7 @@ enum DialLogic {
 
     /// Today's Effort band on the 0 to 100 axis, from the SAME approved Charge mapping the Coupled view
     /// shows (`CoupledView.optimalStrainRange`, a 0 to 21 band). One mapping, two axes.
-    static func effortTarget(charge: Double?) -> ClosedRange<Double>? {
+    @MainActor static func effortTarget(charge: Double?) -> ClosedRange<Double>? {
         guard let band = CoupledView.optimalStrainRange(recovery: charge) else { return nil }
         return (Double(band.lowerBound) / 21 * 100)...(Double(band.upperBound) / 21 * 100)
     }

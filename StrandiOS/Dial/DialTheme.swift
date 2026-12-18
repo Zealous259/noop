@@ -86,15 +86,15 @@ enum DialInk {
     static let card  = NoopVisualStyle.surface
     static let ink   = Color(light: "#101114", dark: "#F4F5F7")
     static let quiet = Color(light: "#5F636B", dark: "#A5A9B2")
-    static let line  = Color(light: "#E6E6EB", dark: "#2C2E34")
-    static let track = Color(light: "#EFEFF3", dark: "#2A2C32")
+    static let line  = Color(light: "#E6E6EB", dark: "#3D404A")
+    static let track = Color(light: "#E6E7EC", dark: "#40434E")
 
     static func stage(_ s: SleepStage) -> Color {
         switch s {
-        case .awake: return Color(light: "#F0A04F", dark: "#F3B06B")
-        case .rem:   return Color(light: "#5FBDF0", dark: "#7CCBF5")
-        case .light: return Color(light: "#8188EE", dark: "#959BF2")
-        case .deep:  return Color(light: "#4238B4", dark: "#6A60DC")
+        case .awake: return Color(light: "#D67A1B", dark: "#F3B06B")
+        case .rem:   return Color(light: "#2B93D4", dark: "#7CCBF5")
+        case .light: return Color(light: "#7F86EC", dark: "#A6ABF6")
+        case .deep:  return Color(light: "#4238B4", dark: "#7F75EE")
         }
     }
 }
