@@ -18,6 +18,8 @@ final class DialDayModel: ObservableObject {
         var key = ""
         var date = Date()
         var isToday = true
+        /// Days before today.
+        var offset = 0
         var charge: LiquidTodayView.ChargeDisplay = .noData
         var previousCharge: Double?
         var readiness: ReadinessEngine.Readiness?
@@ -35,6 +37,16 @@ final class DialDayModel: ObservableObject {
     @Published private(set) var day = Day()
     @Published private(set) var loaded = false
     private var generation = 0
+    /// Today as last loaded by any tab, so the next tab opens filled in and then refreshes.
+    private static var latestToday: Day?
+
+    init() {
+        let key = Repository.localDayKey(Repository.logicalDay(Date()))
+        if let kept = Self.latestToday, Repository.localDayKey(kept.date) == key {
+            day = kept
+            loaded = true
+        }
+    }
 
     func load(repo: Repository, profile: ProfileStore, offset: Int, mode: DayCycleMode) async {
         generation += 1
@@ -50,6 +62,7 @@ final class DialDayModel: ObservableObject {
         d.key = key
         d.date = logical
         d.isToday = isToday
+        d.offset = offset
         d.readiness = ReadinessEngine.evaluate(days: repo.days, today: row?.day)
 
         // Charge, with the carried last-scored night and the honest calibrating state.
@@ -132,6 +145,7 @@ final class DialDayModel: ObservableObject {
         guard mine == generation else { return }
         day = d
         loaded = true
+        if d.isToday { Self.latestToday = d }
     }
 
     static var temperatureUnit: TemperatureUnit {

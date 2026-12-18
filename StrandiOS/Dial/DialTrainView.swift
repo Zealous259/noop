@@ -50,10 +50,10 @@ struct DialTrainView: View {
         } else {
             verdict = String(localized: "No target yet")
         }
-        return DialReading(score: e, text: e.map { DialEffortWords.number($0, scale: effortScale) }, icon: "figure.run",
+        return DialReading(score: e, text: e.map { DialEffortWords.number($0, scale: effortScale) }, icon: model.loaded ? "figure.run" : nil,
                            label: String(localized: "Effort"), target: target, verdict: verdict,
                            detail: target.map { String(localized: "Aim for \(DialEffortWords.band($0, scale: effortScale)) today") }
-                               ?? (model.loaded ? String(localized: "Your target follows your first Charge") : nil))
+                               ?? (model.loaded ? String(localized: "Your target follows your first Charge") : " "))
     }
 
     private func reload() async {
@@ -112,7 +112,9 @@ struct DialTrainView: View {
     private var sessionsCard: some View {
         let rows = Array(model.day.recentWorkouts.prefix(4))
         return VStack(spacing: 0) {
-            if rows.isEmpty {
+            if !model.loaded {
+                DialLoading(height: 120)
+            } else if rows.isEmpty {
                 HStack(spacing: 12) {
                     DialDisc(icon: "figure.run", world: .effort)
                     Text("Your sessions appear here").font(.headline).foregroundStyle(DialInk.ink)

@@ -62,7 +62,7 @@ struct DialTodayView: View {
                                detail: String(localized: "Charge starts after \(need) nights"))
         }
         return DialReading(score: pct,
-                           text: pct.map { String(Int($0.rounded())) }, icon: "moon.zzz",
+                           text: pct.map { String(Int($0.rounded())) }, icon: model.loaded ? "moon.zzz" : nil,
                            label: String(localized: "Charge"),
                            verdict: model.loaded ? DialLogic.title(verdict) : " ",
                            detail: detail)
@@ -76,7 +76,7 @@ struct DialTodayView: View {
         case .carried(_, let caption):
             return caption
         case .calibrating, .noData:
-            return model.loaded ? String(localized: "Wear the strap tonight for a score") : nil
+            return model.loaded ? String(localized: "Wear the strap tonight for a score") : " "
         }
     }
 
@@ -95,12 +95,14 @@ struct DialTodayView: View {
         }
     }
 
+    /// Names the day whose numbers are on screen, not the one still being read, so the two always agree.
     private var titleText: String {
-        switch offset {
+        let shown = model.loaded ? day.offset : offset
+        switch shown {
         case 0: return String(localized: "Today")
         case 1: return String(localized: "Yesterday")
         default:
-            let date = Calendar.current.date(byAdding: .day, value: -offset, to: Repository.logicalDay(Date())) ?? Date()
+            let date = Calendar.current.date(byAdding: .day, value: -shown, to: Repository.logicalDay(Date())) ?? Date()
             return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(AppLanguage.activeLocale))
         }
     }
@@ -141,7 +143,7 @@ struct DialTodayView: View {
                 if let night = day.night {
                     DialNightStrip(intervals: night.intervals)
                 } else {
-                    Text("No night recorded").font(.subheadline).foregroundStyle(DialInk.quiet).frame(height: 50, alignment: .bottom)
+                    Text(model.loaded ? String(localized: "No night recorded") : " ").font(.subheadline).foregroundStyle(DialInk.quiet).frame(height: 50, alignment: .bottom)
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -177,9 +179,11 @@ struct DialTodayView: View {
         NavigationLink(value: TabRoute.fullDayChart) {
             VStack(alignment: .leading, spacing: 10) {
                 DialCardHead(icon: "heart", title: "Heart rate", tint: DialWorld.body.ink) {
-                    DialLiveBeat(isToday: offset == 0, range: heartRange)
+                    DialLiveBeat(isToday: day.isToday, range: heartRange)
                 }
-                if day.bars.isEmpty {
+                if !model.loaded {
+                    DialLoading()
+                } else if day.bars.isEmpty {
                     Text("Your heart rate fills in as the strap syncs")
                         .font(.subheadline).foregroundStyle(DialInk.quiet)
                         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)

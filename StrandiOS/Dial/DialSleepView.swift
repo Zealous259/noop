@@ -49,10 +49,10 @@ struct DialSleepView: View {
         if let night, let pct = SleepModel.efficiencyPct(night, today: repo.today) {
             parts.append(String(localized: "\(Int(pct.rounded()))% efficient"))
         }
-        return DialReading(score: rest, text: rest.map { String(Int($0.rounded())) }, icon: "moon.zzz",
+        return DialReading(score: rest, text: rest.map { String(Int($0.rounded())) }, icon: model.loaded ? "moon.zzz" : nil,
                            label: String(localized: "Rest"),
                            verdict: model.loaded ? DialLogic.restTitle(rest) : " ",
-                           detail: parts.isEmpty ? (model.loaded ? String(localized: "Last night has not synced yet") : nil)
+                           detail: parts.isEmpty ? (model.loaded ? String(localized: "Last night has not synced yet") : " ")
                                                  : parts.joined(separator: ", "))
     }
 
@@ -104,6 +104,8 @@ struct DialSleepView: View {
                     } else {
                         HStack(alignment: .top, spacing: 4) { stages(night) }
                     }
+                } else if !model.loaded {
+                    DialLoading(height: 196)
                 } else {
                     DialCardHead(icon: "moon", title: "Last night", tint: DialWorld.rest.ink) { EmptyView() }
                     Text("Wear the strap to bed and sync in the morning. Your night appears here.")

@@ -13,8 +13,8 @@ struct DialReading: Equatable {
     /// The number as printed, nil when there is none. Effort can be shown on a 0 to 21 scale while the fins
     /// stay out of 100.
     var text: String?
-    /// Stands in the dial when there is no number.
-    var icon = "hourglass"
+    /// Stands in the dial when there is no number. Nil while the number is still being looked up.
+    var icon: String?
     var label: String
     var target: ClosedRange<Double>? = nil
     var verdict: String
@@ -216,8 +216,10 @@ private struct DialStage<Title: View, Action: View>: View {
                         .lineLimit(1).minimumScaleFactor(0.5)
                         .frame(width: 190 * scale)
                 } else {
-                    Image(systemName: reading.icon).font(.system(size: 50 * scale, weight: .semibold))
-                        .frame(height: 84 * scale)
+                    Group {
+                        if let icon = reading.icon { Image(systemName: icon).font(.system(size: 50 * scale, weight: .semibold)) } else { Color.clear }
+                    }
+                    .frame(height: 84 * scale)
                 }
                 Text(reading.label).font(.headline)
             }

@@ -146,6 +146,14 @@ struct DialCardHead<Trailing: View>: View {
     }
 }
 
+/// Holds a card's place while its data is read, so a page never says "nothing here" before it has looked.
+struct DialLoading: View {
+    var height: CGFloat = 60
+    var body: some View {
+        ProgressView().frame(maxWidth: .infinity, minHeight: height).accessibilityLabel("Loading")
+    }
+}
+
 /// A round wash with an icon in it.
 struct DialDisc: View {
     let icon: String

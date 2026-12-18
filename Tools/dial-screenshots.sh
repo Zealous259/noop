@@ -39,17 +39,23 @@ launch() { # args...
 
 alive() { kill -0 "$PID" 2>/dev/null || { echo "DIED on $1"; DIED=1; }; }
 
+drawn() { [ "$(stat -f %z "$1" 2>/dev/null || echo 0)" -gt 150000 ]; } # a launch screen is one flat colour and compresses to almost nothing
+
 shoot() { # name args...
-  local name=$1 i; shift
+  local name=$1 i last="" now still=0; shift
   launch "$@"
-  # A launch screen is a flat colour and compresses to almost nothing.
-  for i in $(seq 1 30); do
+  sleep "${SETTLE:-0}"
+  # Keep the picture once two in a row match: a loading page has a spinner, and the first frames can still show
+  # whatever was on screen before. Pages with a moving gauge never match, so nine drawn frames will do.
+  for i in $(seq 1 45); do
     sleep 3
-    frame "$OUT/$name.png" || continue
-    [ "$(stat -f %z "$OUT/$name.png")" -gt 150000 ] && break
+    frame "$OUT/$name.png" && drawn "$OUT/$name.png" || { last=""; continue; }
+    now=$(shasum "$OUT/$name.png" | cut -c1-40)
+    still=$((still + 1))
+    if [ "$now" = "$last" ] || [ "$still" -ge 9 ]; then break; fi
+    last=$now
   done
-  sleep "${SETTLE:-7}"
-  frame "$OUT/$name.png"
+  drawn "$OUT/$name.png" || { echo "BLANK $name"; DIED=1; }
   alive "$name"
   echo "shot $name"
 }

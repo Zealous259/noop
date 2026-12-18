@@ -14,6 +14,8 @@ struct DialBodyView: View {
     @AppStorage(HydrationStore.enabledKey) private var hydrationEnabled = false
     @StateObject private var model = DialDayModel()
     @State private var vitality: Double?
+    /// Vitality, the ages and stress are read after the day itself; until then none of them is "missing".
+    @State private var ready = false
     /// The accessibility text sizes: what sits side by side goes one under the other.
     @Environment(\.dynamicTypeSize) private var typeSize
     private var large: Bool { typeSize.isAccessibilitySize }
@@ -53,10 +55,10 @@ struct DialBodyView: View {
         else if off.isEmpty { verdict = String(localized: "All as usual") }
         else if off.count == 1 { verdict = off[0].dialSentence }
         else { verdict = String(localized: "\(off.count) things are off") }
-        return DialReading(score: vitality, text: vitality.map { String(Int($0.rounded())) }, icon: "calendar",
+        return DialReading(score: vitality, text: vitality.map { String(Int($0.rounded())) }, icon: ready ? "calendar" : nil,
                            label: String(localized: "Vitality"), verdict: verdict,
-                           detail: model.loaded ? (vitality == nil ? String(localized: "Vitality starts after a week")
-                                                                   : String(localized: "Vitality updates every week")) : nil)
+                           detail: ready ? (vitality == nil ? String(localized: "Vitality starts after a week")
+                                                                   : String(localized: "Vitality updates every week")) : " ")
     }
 
     private func reload() async {
@@ -68,6 +70,7 @@ struct DialBodyView: View {
         fitnessAge = await f.last?.value
         vo2 = await o.last?.value
         stress = await StressDayCurve.today(repo: repo, personalBaseline: PuffinExperiment.stressPersonalBaselineEnabled)?.result.timeline ?? []
+        ready = true
     }
 
     private func refresh() async {
@@ -81,6 +84,7 @@ struct DialBodyView: View {
     private var vitalsCard: some View {
         let rows = ["hrv", "rhr", "resp", "skin", "spo2"].compactMap { k in vitals.first { $0.key == k } }
         return VStack(spacing: 0) {
+            if rows.isEmpty { DialLoading(height: 240) }
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, v in
                 NavigationLink(value: TabRoute.metric(v.dialMetricKey)) { vitalRow(v, last: i == rows.count - 1) }
                     .buttonStyle(DialPress())
@@ -120,7 +124,9 @@ struct DialBodyView: View {
                 DialCardHead(icon: "bolt.heart", title: "Stress today", tint: DialWorld.body.ink) {
                     Text(scored.last.map(Self.stressWord) ?? "")
                 }
-                if scored.isEmpty {
+                if !ready {
+                    DialLoading(height: 48)
+                } else if scored.isEmpty {
                     Text("Builds through the day from your heart rate").font(.subheadline).foregroundStyle(DialInk.quiet)
                 } else {
                     DialStressBars(hours: stress)
