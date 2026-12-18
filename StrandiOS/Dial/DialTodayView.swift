@@ -1,0 +1,276 @@
+#if os(iOS)
+import SwiftUI
+import StrandDesign
+import StrandAnalytics
+import WhoopStore
+
+/// Today: how charged you are, what to do about it, and the day so far.
+struct DialTodayView: View {
+    @EnvironmentObject private var repo: Repository
+    @EnvironmentObject private var profile: ProfileStore
+    // BLEManager, not AppModel: AppModel republishes with every heartbeat.
+    @EnvironmentObject private var ble: BLEManager
+    @AppStorage(DayCycleMode.storageKey) private var dayCycleRaw = DayCycleMode.sleepOnset.rawValue
+    @AppStorage(UnitPrefs.effortScaleKey) private var effortScaleRaw = EffortScale.hundred.rawValue
+    @StateObject private var model = DialDayModel()
+    @State private var offset = 0
+    @State private var picking = false
+
+    private var day: DialDayModel.Day { model.day }
+    private var effortScale: EffortScale { UnitPrefs.resolveEffortScale(effortScaleRaw) }
+
+    var body: some View {
+        DialPage(world: .charge, reading: reading, onRefresh: refresh, onDayStep: step) {
+            dayTitle
+            Spacer(minLength: 8)
+            DialStageControls()
+        } action: {
+            if offset == 0 { DialStartButton(world: .charge) }
+        } cards: {
+            HealthAlertBanner()
+            ActiveWorkoutIndicatorSection()
+            HStack(alignment: .top, spacing: DialMetric.gap) { restCard; effortCard }
+                .fixedSize(horizontal: false, vertical: true)
+            heartCard
+            bodyCard
+            if offset == 0 {
+                JournalReminderCard()
+                AutoWorkoutCard()
+            }
+        }
+        .sensoryFeedback(.selection, trigger: offset)
+        .task(id: "\(repo.refreshSeq)-\(offset)-\(dayCycleRaw)") { await load() }
+    }
+
+    // MARK: Stage
+
+    private var reading: DialReading {
+        let pct = day.charge.pct
+        let verdict = DialLogic.verdict(level: day.readiness?.level ?? .insufficient, charge: pct)
+        return DialReading(score: pct,
+                           text: pct.map { String(Int($0.rounded())) } ?? "··",
+                           label: String(localized: "Charge"),
+                           verdict: model.loaded ? DialLogic.title(verdict) : " ",
+                           detail: detail)
+    }
+
+    /// Says whose number this is when it is not today's own, before it says anything else.
+    private var detail: String? {
+        switch day.charge {
+        case .scored(let pct):
+            return DialLogic.comparison(today: pct, yesterday: day.previousCharge)
+        case .carried(_, let caption):
+            return caption
+        case .calibrating:
+            return day.charge.calibrationDetail
+        case .noData:
+            return model.loaded ? String(localized: "Wear the strap tonight for a score") : nil
+        }
+    }
+
+    private var dayTitle: some View {
+        Button { picking = true } label: {
+            Text(titleText).font(.system(.largeTitle, weight: .bold)).tracking(-0.8)
+                .lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Pick a day")
+        .popover(isPresented: $picking) {
+            DatePicker("", selection: pickedDay, in: ...Repository.logicalDay(Date()), displayedComponents: [.date])
+                .datePickerStyle(.graphical).labelsHidden().tint(DialWorld.charge.ink)
+                .padding(12).frame(minWidth: 320, minHeight: 360)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private var titleText: String {
+        switch offset {
+        case 0: return String(localized: "Today")
+        case 1: return String(localized: "Yesterday")
+        default:
+            let date = Calendar.current.date(byAdding: .day, value: -offset, to: Repository.logicalDay(Date())) ?? Date()
+            return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(AppLanguage.activeLocale))
+        }
+    }
+
+    private var pickedDay: Binding<Date> {
+        Binding(get: { Calendar.current.date(byAdding: .day, value: -offset, to: Repository.logicalDay(Date())) ?? Date() },
+                set: { date in
+                    offset = min(DialDayModel.maxOffset(repo: repo),
+                                 LiquidTodayView.pickedDayOffset(pickedDate: date, anchorLogicalDay: Repository.logicalDay(Date())))
+                    picking = false
+                })
+    }
+
+    private func step(_ delta: Int) {
+        offset = LiquidTodayView.clampedDayOffset(current: offset, delta: delta, maxOffset: DialDayModel.maxOffset(repo: repo))
+    }
+
+    private func load() async {
+        await model.load(repo: repo, profile: profile, offset: offset, mode: DayCycleMode.persisted(dayCycleRaw))
+    }
+
+    private func refresh() async {
+        ble.syncNow()
+        await repo.refresh()
+        await load()
+    }
+
+    // MARK: Cards
+
+    private var restCard: some View {
+        NavigationLink(value: TabRoute.metric(HeroRingMetric.rest)) {
+            VStack(alignment: .leading, spacing: 8) {
+                DialCardHead(icon: "moon", title: "Rest", tint: DialWorld.rest.ink) {
+                    Text(DialLogic.duration(minutes: day.night?.stages.asleep) ?? "")
+                }
+                bigNumber(day.rest.map { String(Int($0.rounded())) })
+                Spacer(minLength: 0)
+                if let night = day.night {
+                    DialNightStrip(intervals: night.intervals)
+                } else {
+                    Text("No night recorded").font(.subheadline).foregroundStyle(DialInk.quiet).frame(height: 50, alignment: .bottom)
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .dialCard()
+        }
+        .buttonStyle(DialPress())
+    }
+
+    private var effortCard: some View {
+        let target = DialLogic.effortTarget(charge: day.charge.pct)
+        return NavigationLink(value: TabRoute.metric(HeroRingMetric.effort)) {
+            VStack(alignment: .leading, spacing: 8) {
+                DialCardHead(icon: "figure.run", title: "Effort", tint: DialWorld.effort.ink) {
+                    Text(day.isToday ? DialEffortWords.remaining(day.effort, target: target, scale: effortScale) : "")
+                }
+                bigNumber(day.effort.map { DialEffortWords.number($0, scale: effortScale) })
+                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 7) {
+                    DialEffortBar(effort: day.effort, target: target)
+                    Text(target.map { DialEffortWords.band($0, scale: effortScale) } ?? " ")
+                        .font(.footnote).foregroundStyle(DialInk.quiet)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .frame(height: 50, alignment: .bottom)
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .dialCard()
+        }
+        .buttonStyle(DialPress())
+    }
+
+    private var heartCard: some View {
+        NavigationLink(value: TabRoute.fullDayChart) {
+            VStack(alignment: .leading, spacing: 10) {
+                DialCardHead(icon: "heart", title: "Heart rate", tint: DialWorld.body.ink) {
+                    if offset == 0 { DialLiveBeat() }
+                }
+                if day.bars.isEmpty {
+                    Text("Your heart rate fills in as the strap syncs")
+                        .font(.subheadline).foregroundStyle(DialInk.quiet)
+                        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                } else {
+                    DialHeartStrip(bars: day.bars, dayStart: day.midnight, workouts: day.workouts.map { $0.startTs...max($0.startTs, $0.endTs) })
+                }
+            }
+            .dialCard()
+        }
+        .buttonStyle(DialPress())
+        .accessibilityHint("Opens the full-day heart rate timeline")
+    }
+
+    @ViewBuilder private var bodyCard: some View {
+        let shown = day.vitals.filter { $0.value != nil && $0.key != "spo2raw" }
+        let off = shown.filter(\.isOff)
+        if !shown.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                if off.isEmpty {
+                    HStack(spacing: 12) {
+                        DialDisc(icon: "checkmark", world: .charge)
+                        Text("Everything in your usual range").font(.headline).foregroundStyle(DialInk.ink)
+                    }
+                }
+                ForEach(off) { v in
+                    NavigationLink(value: TabRoute.metric(v.dialMetricKey)) {
+                        HStack(spacing: 12) {
+                            DialDisc(icon: v.dialIcon, world: .effort)
+                            Text(v.dialSentence).font(.headline).foregroundStyle(DialInk.ink).multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            Text(v.value.map(v.format) ?? "").font(.title3.bold()).foregroundStyle(DialWorld.effort.ink).monospacedDigit()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(DialPress())
+                }
+                let normal = Array(shown.filter { !$0.isOff }.sorted { Self.rank($0) < Self.rank($1) }.prefix(3))
+                if !normal.isEmpty {
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(normal) { v in
+                            NavigationLink(value: TabRoute.metric(v.dialMetricKey)) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(v.dialName).font(.subheadline).foregroundStyle(DialInk.quiet)
+                                    (Text(v.value.map(v.format) ?? "··").font(.title3.weight(.semibold)).foregroundStyle(DialInk.ink)
+                                        + Text(verbatim: " \(v.unit)").font(.footnote).foregroundStyle(DialInk.quiet))
+                                        .lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(DialPress())
+                        }
+                    }
+                }
+            }
+            .dialCard(padding: 18)
+        }
+    }
+
+    private static func rank(_ v: BodyVitalReading) -> Int {
+        ["hrv", "rhr", "resp", "skin", "spo2"].firstIndex(of: v.key) ?? 9
+    }
+
+    private func bigNumber(_ text: String?) -> some View {
+        Text(text ?? "··").font(.system(size: 42, weight: .bold)).tracking(-1.6)
+            .foregroundStyle(DialInk.ink).lineLimit(1).minimumScaleFactor(0.6)
+            .contentTransition(.numericText())
+    }
+}
+
+/// The beat right now. Its own view, so a heartbeat redraws two words and not the page.
+struct DialLiveBeat: View {
+    @EnvironmentObject private var live: LiveState
+    var body: some View {
+        if live.connected, let hr = live.heartRate, hr > 0 {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(verbatim: "\(hr)").font(.title2.bold()).foregroundStyle(DialInk.ink).monospacedDigit()
+                    .contentTransition(.numericText()).animation(.snappy, value: hr)
+                Text("now")
+            }
+        }
+    }
+}
+
+/// Effort printed the way the person chose to see it: 0 to 100, or 0 to 21.
+@MainActor
+enum DialEffortWords {
+    static func number(_ stored: Double, scale: EffortScale) -> String {
+        scale == .whoop ? UnitFormatter.effortDisplay(stored, scale: scale) : String(Int(stored.rounded()))
+    }
+
+    static func band(_ t: ClosedRange<Double>, scale: EffortScale) -> String {
+        let lo = UnitFormatter.effortValue(t.lowerBound, scale: scale), hi = UnitFormatter.effortValue(t.upperBound, scale: scale)
+        return String(localized: "\(Int(lo.rounded())) to \(Int(hi.rounded()))")
+    }
+
+    static func remaining(_ effort: Double?, target: ClosedRange<Double>?, scale: EffortScale) -> String {
+        guard let target else { return "" }
+        switch DialLogic.effortState(effort ?? 0, target: target) {
+        case .below(let gap): return String(localized: "\(number(gap, scale: scale)) to go")
+        case .inside:         return String(localized: "On target")
+        case .above:          return String(localized: "Past target")
+        }
+    }
+}
+#endif

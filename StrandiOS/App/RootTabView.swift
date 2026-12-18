@@ -69,6 +69,11 @@ struct RootTabView: View {
     /// Today if they prefer it (keyed identically to the SettingsView toggle). Default ON.
     @AppStorage("noop.liquidTodayEnabled") private var liquidTodayEnabled = true
 
+    /// The dial design (Today, Sleep, Train, Body). Off brings back the tabs NOOP ships with.
+    @AppStorage(DialDesign.key) private var dialDesign = true
+    /// A guided session asked for by a deep link while the dial tabs are showing.
+    @State private var showGuidedSession = false
+
     /// The Today tab root, honouring the liquid/classic preference.
     @ViewBuilder private var todayTabRoot: some View {
         if liquidTodayEnabled { LiquidTodayView() } else { TodayView() }
@@ -114,7 +119,7 @@ struct RootTabView: View {
                 guard selectedTab != 0 else { return }
                 let dx = v.translation.width, dy = v.translation.height
                 guard abs(dx) > 60, abs(dx) > abs(dy) * 1.6 else { return }
-                let next = min(4, max(0, selectedTab + (dx < 0 ? 1 : -1)))
+                let next = min(dialDesign ? 3 : 4, max(0, selectedTab + (dx < 0 ? 1 : -1)))
                 if next != selectedTab {
                     withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { selectedTab = next }
                 }
@@ -126,6 +131,12 @@ struct RootTabView: View {
         // its dynamic interaction with scrolling content automatically; older supported releases use
         // the corresponding system material and safe-area behaviour from the same TabView.
         TabView(selection: nativeTabSelection) {
+            if dialDesign {
+                dialTab(DialTodayView(), "Today", "sun.max", 0)
+                dialTab(DialSleepView(), "Sleep", "moon", 1)
+                dialTab(DialTrainView(), "Train", "figure.run", 2)
+                dialTab(DialBodyView(), "Body", "heart", 3)
+            } else {
             tab(todayTabRoot, "Today", "square.grid.2x2", path: $tabPaths[0], scrollSignal: scrollTop[0]).tag(0)
             tab(TrendsView(), "Trends", "chart.line.uptrend.xyaxis", path: $tabPaths[1], scrollSignal: scrollTop[1]).tag(1)
             tab(SleepView(), "Sleep", "bed.double", path: $tabPaths[2], scrollSignal: scrollTop[2]).tag(2)
@@ -139,13 +150,20 @@ struct RootTabView: View {
                 tab(CoachView(), "Coach", "sparkles", path: $tabPaths[3], scrollSignal: scrollTop[3]).tag(3)
             }
             moreTab(path: $tabPaths[4], scrollSignal: scrollTop[4]).tag(4)
+            }
         }
-        .tint(StrandPalette.accent)
+        .tint(dialDesign ? dialTint : StrandPalette.accent)
+        .liveSessionCover(isPresented: $showGuidedSession)
+        // The two designs number their tabs differently, so a switch starts again from Today.
+        .onChange(of: dialDesign) { _, _ in
+            tabPaths = Array(repeating: NavigationPath(), count: 5)
+            selectedTab = 0
+        }
         // Switching Coach off while STANDING on it leaves `selectedTab` pointing at a tag no tab claims
         // any more, which renders as an empty tab rather than as an error. Send that wearer to Today, and
         // only in that case, so a flip made from anywhere else does not move them.
         .onChangeCompat(of: coachEnabled) { enabled in
-            if !enabled && selectedTab == 3 { selectedTab = 0 }
+            if !enabled && selectedTab == 3 && !dialDesign { selectedTab = 0 }
         }
         // #1841: the same "Hide bar when scrolling" preference Android drives its own bar with. Here the
         // system owns the behaviour — iOS 26's tab bar MINIMISES to a pill on scroll down rather than
@@ -175,6 +193,9 @@ struct RootTabView: View {
             // interactive-pop itself: far worse than the bug being fixed.
             .simultaneousGesture(tabSwipeGesture,
                                  including: tabPaths[selectedTab].isEmpty ? .all : .subviews)
+        #if DEBUG
+        .onAppear { applyDialDemoArguments() }
+        #endif
         .task {
             await repo.refresh()
             // Backup & Sync: on-launch catch-up (see RootView). Detached + utility priority so a
@@ -223,11 +244,15 @@ struct RootTabView: View {
                     router.requestedDestination = nil
                     break
                 }
-                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { selectedTab = 3 }
+                if dialDesign { routedPillar = .coach } else {
+                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { selectedTab = 3 }
+                }
                 router.requestedDestination = nil
             case .trends:
                 // Trends is a primary tab on iPhone (not a pillar sheet) — switch to it.
-                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { selectedTab = 1 }
+                if dialDesign { routedPillar = .trends } else {
+                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { selectedTab = 1 }
+                }
                 router.requestedDestination = nil
             case .activeWorkout:
                 // The Today active-workout indicator opens Live through the quick-action Live sheet; once
@@ -238,7 +263,9 @@ struct RootTabView: View {
             case .liveSession:
                 // Live Sessions is presented from Today's own Start entry (a cover, not a routed sheet),
                 // so a deep-link lands on the Today tab where that entry lives.
-                withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { selectedTab = 0 }
+                if dialDesign { showGuidedSession = true } else {
+                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { selectedTab = 0 }
+                }
                 router.requestedDestination = nil
             case .journal:
                 // The #627 Today journal widget opens the journal through the quick-action Journal sheet
@@ -288,6 +315,25 @@ struct RootTabView: View {
             LiftSessionView { }
         }
     }
+
+    #if DEBUG
+    /// Screenshots only: `--dial-tab 0...3` picks a tab and `--dial-push strap|trends|settings` opens a screen on it.
+    private func applyDialDemoArguments() {
+        let args = CommandLine.arguments
+        func value(_ flag: String) -> String? {
+            guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+            return args[i + 1]
+        }
+        if let t = value("--dial-tab").flatMap(Int.init), (0...3).contains(t) { selectedTab = t }
+        switch value("--dial-push") {
+        case "strap":    tabPaths[selectedTab].append(DialRoute.strap)
+        case "trends":   tabPaths[selectedTab].append(DialRoute.trends)
+        case "settings": tabPaths[selectedTab].append(DialRoute.screen(.settings))
+        case "hrv":      tabPaths[selectedTab].append(TabRoute.metric("hrv"))
+        default: break
+        }
+    }
+    #endif
 
     /// Mandatory launch gates defer an external action. Once the shell is available, an explicit Home
     /// Screen choice supersedes any ordinary shell sheet; choosing the already-open destination simply
@@ -429,6 +475,20 @@ struct RootTabView: View {
                     }
                 }
         }
+    }
+
+    private var dialTint: Color {
+        switch selectedTab {
+        case 1:  return DialWorld.rest.ink
+        case 2:  return DialWorld.effort.ink
+        case 3:  return DialWorld.body.ink
+        default: return DialWorld.charge.ink
+        }
+    }
+
+    /// One dial tab: the shared tab wrapper plus the dial design's own pushes.
+    private func dialTab<V: View>(_ view: V, _ title: LocalizedStringKey, _ icon: String, _ tag: Int) -> some View {
+        tab(view.dialRouteDestinations(), title, icon, path: $tabPaths[tag], scrollSignal: scrollTop[tag]).tag(tag)
     }
 
     private func tab<V: View>(_ view: V, _ title: LocalizedStringKey, _ icon: String,
@@ -596,7 +656,7 @@ struct RootTabView: View {
 /// (#198): a closure-destination push would bypass the path and be un-poppable on tab re-tap. The
 /// per-screen chrome the old inline links applied lives at the single `navigationDestination(for:)`
 /// registration in `moreTab`.
-private enum MoreDestination: Hashable {
+enum MoreDestination: Hashable {
     case insightsHub, intelligence, coach, insights, explore, compare
     case live, workouts, liftLog, health, labBook, stress, breathe, intervals, rhythm
     case fusedRecord, appleHealth, miBand, dataSources, backupSync, shortcutsExport, noopLimitations

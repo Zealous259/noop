@@ -1,0 +1,346 @@
+#if os(iOS)
+import SwiftUI
+import StrandDesign
+
+// MARK: - The stage
+//
+// The top half of every tab: title and controls, the dial with its number, the verdict, and one thing to
+// do about it. `DialPage` puts the cards below it on a rounded sheet and owns scrolling and refresh.
+
+struct DialReading: Equatable {
+    /// 0 to 100, or nil when there is no honest score to draw.
+    var score: Double?
+    /// The number as printed. Effort can be shown on a 0 to 21 scale while the fins stay out of 100.
+    var text: String
+    var label: String
+    var target: ClosedRange<Double>? = nil
+    var verdict: String
+    var detail: String?
+}
+
+struct DialPage<Title: View, Action: View, Cards: View>: View {
+    let world: DialWorld
+    let reading: DialReading
+    var onRefresh: () async -> Void
+    /// Horizontal flick on the stage: +1 is a day older, -1 a day newer. Nil where days do not apply.
+    var onDayStep: ((Int) -> Void)? = nil
+    @ViewBuilder var title: () -> Title
+    @ViewBuilder var action: () -> Action
+    @ViewBuilder var cards: () -> Cards
+
+    @Environment(\.scrollToTopSignal) private var scrollToTopSignal
+    private static var topID: String { "dial.top" }
+
+    var body: some View {
+        GeometryReader { geo in
+            let k = min(geo.size.width, 500) / 440
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 0).id(Self.topID)
+                        DialStage(world: world, reading: reading, scale: k, safeTop: geo.safeAreaInsets.top,
+                                  title: title, action: action)
+                            .contentShape(Rectangle())
+                            .simultaneousGesture(dayFlick, including: onDayStep == nil ? .subviews : .all)
+                        VStack(spacing: DialMetric.gap) { cards() }
+                            .padding(.horizontal, DialMetric.side)
+                            .padding(.top, 16)
+                            .padding(.bottom, DialMetric.bottomRoom)
+                            .frame(maxWidth: 700)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: geo.size.height * 0.55, alignment: .top)
+                            .background(
+                                DialInk.page,
+                                in: UnevenRoundedRectangle(topLeadingRadius: DialMetric.sheetRadius,
+                                                           topTrailingRadius: DialMetric.sheetRadius,
+                                                           style: .continuous))
+                    }
+                    .background(world.stage)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .refreshable { await onRefresh() }
+                // Pulling down shows more stage; running off the end shows more page.
+                .background {
+                    VStack(spacing: 0) { world.stageTop; DialInk.page }.ignoresSafeArea()
+                }
+                .ignoresSafeArea(edges: .top)
+                .onChange(of: scrollToTopSignal) { _, _ in
+                    withAnimation(.spring(response: 0.4, dampingFraction: 1)) { proxy.scrollTo(Self.topID, anchor: .top) }
+                }
+            }
+        }
+    }
+
+    private var dayFlick: some Gesture {
+        DragGesture(minimumDistance: 24).onEnded { v in
+            let dx = v.translation.width, dy = v.translation.height
+            guard abs(dx) > 50, abs(dx) > abs(dy) * 1.5 else { return }
+            onDayStep?(dx > 0 ? 1 : -1)
+        }
+    }
+}
+
+private struct DialStage<Title: View, Action: View>: View {
+    let world: DialWorld
+    let reading: DialReading
+    let scale: CGFloat
+    let safeTop: CGFloat
+    @ViewBuilder var title: () -> Title
+    @ViewBuilder var action: () -> Action
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var motionState = NoopMotionState.shared
+    @State private var replay = 0
+    @State private var counted: Double = 0
+
+    private var still: Bool { motionState.poseStill(reduceMotion) }
+    private var lit: Int { DialLogic.litFins(reading.score) }
+    private var targetFins: ClosedRange<Int>? {
+        reading.target.map { Int($0.lowerBound.rounded())...max(Int($0.lowerBound.rounded()), Int($0.upperBound.rounded()) - 1) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) { title() }
+                .frame(height: DialMetric.control)
+                .padding(.horizontal, 20)
+            dial.frame(height: 246 * scale)
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(reading.verdict)
+                        .font(.system(.title, weight: .bold)).tracking(-0.5)
+                        .lineLimit(2).minimumScaleFactor(0.8)
+                    if let detail = reading.detail {
+                        Text(detail).font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                action()
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+        }
+        .padding(.top, safeTop)
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity)
+        // The scene is larger than the space the dial is given, so its shadows are never cut.
+        .background(alignment: .top) {
+            ScoreDial(lit: lit, target: targetFins, world: world, still: still, replay: replay)
+                .frame(width: 440 * scale, height: 500 * scale)
+                .offset(y: safeTop - 62 * scale)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .clipped()
+        .onAppear { count(from: 0) }
+        .onChange(of: reading.score) { _, _ in count(from: 0) }
+        .onChange(of: replay) { _, _ in count(from: 0) }
+    }
+
+    private var dial: some View {
+        Button { if !still, lit > 0 { replay += 1 } } label: {
+            VStack(spacing: 2) {
+                DialCount(value: counted, goal: reading.score ?? 0, text: reading.text)
+                    .font(.system(size: 88 * scale, weight: .bold)).tracking(-4 * scale)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .frame(width: 190 * scale)
+                Text(reading.label).font(.headline)
+            }
+            .offset(y: 8 * scale)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(reading.label), \(reading.text)"))
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    /// Runs the number up beside the rising fins, with a soft tick under the finger as they stand.
+    private func count(from start: Double) {
+        let goal = reading.score ?? 0
+        guard !still, goal > 0 else { counted = goal; return }
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { counted = start }
+        withAnimation(.timingCurve(0.16, 0.84, 0.44, 1, duration: ScoreDial.sweep)) { counted = goal }
+        DialTick.sweep(lit: lit)
+    }
+}
+
+/// The number while it counts. At rest it is exactly the printed text, so it never shows a rounding of
+/// its own.
+private struct DialCount: View, Animatable {
+    var value: Double
+    let goal: Double
+    let text: String
+
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View {
+        // Scales whatever is printed (72, or 15.1 on the 0 to 21 axis) by how far the sweep has come.
+        if goal > 0, value < goal - 0.01, let printed = Double(text.replacingOccurrences(of: ",", with: ".")) {
+            let now = printed * max(0, value) / goal
+            Text(text.contains(where: { $0 == "." || $0 == "," }) ? String(format: "%.1f", now) : String(Int(now.rounded())))
+        } else {
+            Text(text)
+        }
+    }
+}
+
+@MainActor
+private enum DialTick {
+    private static var running: Task<Void, Never>?
+
+    /// About a dozen light ticks across the sweep and one firm one as it lands.
+    static func sweep(lit: Int) {
+        running?.cancel()
+        guard lit > 0 else { return }
+        let soft = UIImpactFeedbackGenerator(style: .soft)
+        let land = UIImpactFeedbackGenerator(style: .rigid)
+        soft.prepare(); land.prepare()
+        running = Task {
+            var at = 0.0
+            for i in stride(from: 0, to: lit, by: 7) {
+                let due = DialLogic.riseStart(i, lit: lit) * ScoreDial.sweep
+                try? await Task.sleep(nanoseconds: UInt64(max(0, due - at) * 1_000_000_000))
+                if Task.isCancelled { return }
+                at = due
+                soft.impactOccurred(intensity: 0.45)
+            }
+            try? await Task.sleep(nanoseconds: UInt64(max(0, ScoreDial.sweep - at) * 1_000_000_000))
+            if !Task.isCancelled { land.impactOccurred(intensity: 0.8) }
+        }
+    }
+}
+
+// MARK: - Controls on the stage
+
+/// The white pill beside the verdict.
+struct DialActionLabel: View {
+    let icon: String
+    let title: String
+    let world: DialWorld
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+            Text(title).font(.headline)
+        }
+        .foregroundStyle(world.stageTop)
+        .lineLimit(1)
+        .padding(.horizontal, 18)
+        .frame(minHeight: 52)
+        .background(.white, in: Capsule())
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 8)
+        .fixedSize()
+    }
+}
+
+/// A quiet round control at the top of the stage.
+struct DialStageIcon: View {
+    let icon: String
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: 17, weight: .semibold))
+            .frame(width: DialMetric.control, height: DialMetric.control)
+            .background(.white.opacity(0.18), in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.22), lineWidth: 0.5))
+            .contentShape(Circle())
+    }
+}
+
+/// Coach, add, strap: the same three controls at the top right of every tab.
+struct DialStageControls: View {
+    @EnvironmentObject private var router: NavRouter
+    @AppStorage("noop.coachEnabled") private var coachEnabled = true
+
+    var body: some View {
+        if coachEnabled {
+            Button { router.openCoach() } label: { DialStageIcon(icon: "bubble.left") }
+                .buttonStyle(DialPress()).accessibilityLabel("Ask the coach")
+        }
+        Button { router.requestQuickActions() } label: { DialStageIcon(icon: "plus") }
+            .buttonStyle(DialPress()).accessibilityLabel("Quick actions")
+        NavigationLink(value: DialRoute.strap) { DialStrapChip() }
+            .buttonStyle(DialPress())
+    }
+}
+
+/// Battery at a glance. Its own view because `LiveState` changes every second while the strap streams.
+/// The charge comes from `StrapBatteryDisplay`, so a stale or wrong-device reading is never shown here.
+private struct DialStrapChip: View {
+    @EnvironmentObject private var live: LiveState
+
+    private var battery: LiquidTodayView.StrapBatteryDisplay {
+        .resolve(activeIsWhoop: live.activeIsWhoop, connected: live.connected, batteryPct: live.batteryPct,
+                 charging: live.charging, ringPct: live.ouraBatteryPct, ringCharging: live.ouraWearState == .charging)
+    }
+
+    private var text: String? {
+        if case .charge(let pct, _, _) = battery { return "\(Int(pct.rounded()))%" }
+        return nil
+    }
+
+    private var icon: String {
+        if live.backfilling { return "arrow.triangle.2.circlepath" }
+        switch battery {
+        case .charge(_, let charging, _): return charging ? "bolt.fill" : "applewatch.side.right"
+        case .pending(let charging):      return charging ? "bolt.fill" : "applewatch.side.right"
+        case .offline:                    return "applewatch.slash"
+        case .notActiveDevice:            return "applewatch.side.right"
+        }
+    }
+
+    private var spoken: String {
+        if live.backfilling { return String(localized: "Strap, syncing") }
+        if let text { return String(localized: "Strap, battery \(text)") }
+        return live.connected ? String(localized: "Strap, connected") : String(localized: "Strap, not connected")
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            if let text { Text(text).font(.subheadline.weight(.semibold)).monospacedDigit() }
+        }
+        .padding(.horizontal, text == nil ? 0 : 12)
+        .frame(minWidth: DialMetric.control, minHeight: DialMetric.control)
+        .background(.white.opacity(0.18), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.5))
+        .contentShape(Capsule())
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(spoken))
+    }
+}
+
+/// Starts a workout, or returns to the one running. Its own view because `AppModel` republishes with
+/// every heartbeat.
+struct DialStartButton: View {
+    @EnvironmentObject private var model: AppModel
+    let world: DialWorld
+    @State private var choosing = false
+    @State private var working = false
+
+    var body: some View {
+        let running = model.activeWorkout != nil
+        Button { if running { working = true } else { choosing = true } } label: {
+            DialActionLabel(icon: running ? "timer" : "figure.run",
+                            title: running ? String(localized: "Resume") : String(localized: "Start"), world: world)
+        }
+        .buttonStyle(DialPress())
+        .accessibilityLabel(running ? "View the active workout" : "Start a workout")
+        .sheet(isPresented: $working) {
+            LiveWorkoutView(onClose: { working = false }).environmentObject(model.live)
+        }
+        .workoutSelectionCover(isPresented: $choosing) {
+            StartWorkoutSheet { name in
+                model.startWorkout(sport: name)
+                working = true
+            }
+        }
+    }
+}
+#endif

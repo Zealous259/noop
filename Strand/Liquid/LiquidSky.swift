@@ -251,7 +251,9 @@ struct LiquidScaffoldSky: View {
 }
 
 func liquidScaffoldSky(height: CGFloat = 240) -> AnyView {
-    AnyView(LiquidScaffoldSky(height: height))
+    // The dial design's pages are flat: a purple sky behind a page opened from a green tab reads as a
+    // different app.
+    DialDesign.isOn ? AnyView(EmptyView()) : AnyView(LiquidScaffoldSky(height: height))
 }
 
 /// A STATIC time-of-day sky, rendered ONCE (no TimelineView → CoreAnimation caches it as a stable layer,

@@ -1861,6 +1861,9 @@ struct SettingsView: View {
     /// model — a 4.0 owner still needs the export to share decoded streams. The SpO2 candidate card is
     /// split out the same way (see `spo2CandidateCard`'s comment) — it is NOT WHOOP-5/MG-specific.
     @ViewBuilder private var experimentalCard: some View {
+        #if os(iOS)
+        dialDesignCard
+        #endif
         liquidTodayCard
         liveSessionsCard
         // WHOOP 5/MG protocol research now lives in Test Centre. Everyday Settings no longer carries
@@ -1870,6 +1873,26 @@ struct SettingsView: View {
         sleepStagingCard
         rawSensorDiagnosticsCard
     }
+
+    #if os(iOS)
+    /// The dial design's way back: the Strap page can switch it off, so Settings must be able to switch it on.
+    @AppStorage(DialDesign.key) private var dialDesign = true
+    private var dialDesignCard: some View {
+        SettingsSection(
+            icon: "dial.medium",
+            title: "Dial design",
+            blurb: "Four tabs, one score each: Today, Sleep, Train, Body."
+        ) {
+            Toggle(isOn: $dialDesign) {
+                Text("Use the dial design")
+                    .font(StrandFont.subhead)
+                    .foregroundStyle(StrandPalette.textPrimary)
+            }
+            .toggleStyle(.switch)
+            .tint(StrandPalette.accent)
+        }
+    }
+    #endif
 
     /// Opt-in liquid Today redesign (default ON in this build). Off falls back to the
     /// classic dashboard immediately, no rebuild. Same data either way.

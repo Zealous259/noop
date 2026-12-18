@@ -1,0 +1,125 @@
+import XCTest
+import StrandAnalytics
+import WhoopStore
+@testable import Strand
+
+/// The dial design's decisions: which verdict shows, how many fins stand, where today's target sits.
+@MainActor
+final class DialLogicTests: XCTestCase {
+
+    // MARK: Verdicts
+
+    func testNoChargeNeverGivesAdvice() {
+        for level in [ReadinessEngine.Level.primed, .balanced, .strained, .rundown, .insufficient] {
+            XCTAssertEqual(DialLogic.verdict(level: level, charge: nil), .learning)
+        }
+    }
+
+    func testGoHardNeedsBothAHighChargeAndPrimedReadiness() {
+        XCTAssertEqual(DialLogic.verdict(level: .primed, charge: 67), .push)
+        XCTAssertEqual(DialLogic.verdict(level: .primed, charge: 66), .steady)
+        XCTAssertEqual(DialLogic.verdict(level: .balanced, charge: 99), .steady)
+        XCTAssertEqual(DialLogic.verdict(level: .insufficient, charge: 99), .steady)
+    }
+
+    func testALowChargeNeverReadsAsFineToTrain() {
+        XCTAssertEqual(DialLogic.verdict(level: .balanced, charge: 33), .easy)
+        XCTAssertEqual(DialLogic.verdict(level: .insufficient, charge: 10), .easy)
+    }
+
+    func testRunDownAlwaysRestsWhateverTheCharge() {
+        for charge in [5.0, 50, 95] { XCTAssertEqual(DialLogic.verdict(level: .rundown, charge: charge), .rest) }
+        XCTAssertEqual(DialLogic.verdict(level: .strained, charge: 95), .easy)
+    }
+
+    // MARK: Comparison
+
+    func testComparisonUsesTheRoundedNumbersOnScreen() {
+        // 71.6 shows as 72 and 63.4 as 63, so the words must say 9, not 8.
+        XCTAssertEqual(DialLogic.comparison(today: 71.6, yesterday: 63.4), "9 better than yesterday")
+        XCTAssertEqual(DialLogic.comparison(today: 60, yesterday: 64), "4 lower than yesterday")
+        XCTAssertEqual(DialLogic.comparison(today: 60.4, yesterday: 59.6), "Same as yesterday")
+        XCTAssertNil(DialLogic.comparison(today: nil, yesterday: 60))
+        XCTAssertNil(DialLogic.comparison(today: 60, yesterday: nil))
+    }
+
+    // MARK: Effort target
+
+    func testTargetIsTheCoupledBandOnTheHundredScale() throws {
+        for charge in [10.0, 50, 90] {
+            let band = try XCTUnwrap(CoupledView.optimalStrainRange(recovery: charge))
+            let target = try XCTUnwrap(DialLogic.effortTarget(charge: charge))
+            XCTAssertEqual(target.lowerBound, Double(band.lowerBound) / 21 * 100, accuracy: 0.001)
+            XCTAssertEqual(target.upperBound, Double(band.upperBound) / 21 * 100, accuracy: 0.001)
+            XCTAssertLessThanOrEqual(target.upperBound, 100)
+        }
+        XCTAssertNil(DialLogic.effortTarget(charge: nil))
+    }
+
+    func testEffortStateAtTheEdgesOfTheBand() {
+        XCTAssertEqual(DialLogic.effortState(40, target: 48...67), .below(8))
+        XCTAssertEqual(DialLogic.effortState(48, target: 48...67), .inside)
+        XCTAssertEqual(DialLogic.effortState(67, target: 48...67), .inside)
+        XCTAssertEqual(DialLogic.effortState(67.1, target: 48...67), .above)
+    }
+
+    // MARK: The dial
+
+    func testFinsMatchTheNumberInTheMiddle() {
+        XCTAssertEqual(DialLogic.litFins(nil), 0)
+        XCTAssertEqual(DialLogic.litFins(.nan), 0)
+        XCTAssertEqual(DialLogic.litFins(0.2), 1)
+        XCTAssertEqual(DialLogic.litFins(71.6), 72)
+        XCTAssertEqual(DialLogic.litFins(100), 100)
+        XCTAssertEqual(DialLogic.litFins(140), 100)
+    }
+
+    func testStandingFinsClimbAndTheRestLieFlat() {
+        let heights = (0..<DialLogic.finCount).map { DialLogic.finHeight($0, lit: 72) }
+        for i in 1..<72 { XCTAssertGreaterThanOrEqual(heights[i], heights[i - 1]) }
+        XCTAssertEqual(heights.max(), heights[71])
+        XCTAssertTrue(heights[72...].allSatisfy { $0 == DialLogic.lowFin })
+        XCTAssertGreaterThan(DialLogic.finHeight(0, lit: 1), DialLogic.lowFin)
+    }
+
+    func testFinsRiseInOrderInsideTheSweep() {
+        for lit in [1, 2, 50, 100] {
+            let starts = (0..<lit).map { DialLogic.riseStart($0, lit: lit) }
+            XCTAssertEqual(starts, starts.sorted())
+            XCTAssertGreaterThanOrEqual(starts.first ?? 0, 0)
+            XCTAssertLessThan(starts.last ?? 0, 1)
+        }
+    }
+
+    // MARK: Heart rate strip
+
+    func testHeartBarsKeepTheTrueExtremesAndTheGaps() {
+        let buckets = [
+            HRBucket(ts: 0, bpm: 60, minBpm: 52, maxBpm: 70),
+            HRBucket(ts: 300, bpm: 90, minBpm: 61, maxBpm: 141),
+            HRBucket(ts: 3_000, bpm: 70, minBpm: 66, maxBpm: 74),
+        ]
+        XCTAssertEqual(DialLogic.heartBars(buckets), [
+            .init(startTs: 0, low: 52, high: 141),
+            .init(startTs: 3_000, low: 66, high: 74),
+        ])
+        XCTAssertEqual(DialLogic.heartBars([]), [])
+    }
+
+    // MARK: Vitals and text
+
+    func testDirectionNeedsEnoughNightsToCompareWith() {
+        XCTAssertNil(DialLogic.isAboveUsual(value: 60, recent: [50, 50, 60]))
+        XCTAssertEqual(DialLogic.isAboveUsual(value: 60, recent: [50, 50, 50, 60]), true)
+        XCTAssertEqual(DialLogic.isAboveUsual(value: 40, recent: [50, 50, 50, 40]), false)
+    }
+
+    func testDurations() {
+        XCTAssertEqual(DialLogic.duration(minutes: 444), "7 h 24 m")
+        XCTAssertEqual(DialLogic.duration(minutes: 480), "8 h")
+        XCTAssertEqual(DialLogic.duration(minutes: 42), "42 m")
+        XCTAssertNil(DialLogic.duration(minutes: nil))
+    }
+
+    func testTheMacNeverSwitchesDesign() { XCTAssertFalse(DialDesign.isOn) }
+}

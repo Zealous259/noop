@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import WhoopProtocol
 import WhoopStore
 
 // MARK: - DEBUG-only demo seed (Apple parity with Android's DemoSeeder)
@@ -228,7 +229,41 @@ enum AppleDemoSeeder {
         _ = try await store.upsertAppleDaily(appleRows, deviceId: apple)
         if !workouts.isEmpty { _ = try await store.upsertWorkouts(workouts, deviceId: whoop) }
         if !journal.isEmpty { _ = try await store.upsertJournal(journal, deviceId: whoop) }
+        try await seedHeartRate(into: store)
         NSLog("AppleDemoSeeder: seeded \(daily.count) days, \(workouts.count) workouts.")
+    }
+
+    /// One reading a minute from yesterday's midnight to now, plus a morning run today, so the screens that
+    /// read raw heart rate (the day strip, live Effort) have something to draw. Its own generator, so the
+    /// 120 day dataset above stays identical to Android's.
+    private static func seedHeartRate(into store: WhoopStore) async throws {
+        var rng = SplitMix64(seed: 0xBEA7)
+        let cal = Calendar.current
+        let midnight = Int(cal.startOfDay(for: Date()).timeIntervalSince1970)
+        let now = Int(Date().timeIntervalSince1970)
+        let runStart = 7 * 3600 + 600, runEnd = runStart + 42 * 60
+        var streams = Streams()
+        for ts in stride(from: midnight - 86_400, to: now, by: 60) {
+            let s = ((ts - midnight) % 86_400 + 86_400) % 86_400
+            let hour = Double(s) / 3600
+            let base: Double
+            if s >= runStart && s < runEnd {
+                base = 128 + 30 * Foundation.sin(Double(s - runStart) / Double(runEnd - runStart) * Double.pi)
+            } else if hour < 6.5 || hour >= 23 {
+                base = 54 + 3 * Foundation.sin(hour * 2)
+            } else {
+                base = 72 + 9 * Foundation.sin(hour * 1.7) + 6 * Foundation.sin(hour * 5.3)
+            }
+            streams.hr.append(HRSample(ts: ts, bpm: Int(gauss(&rng, base, 3.5).clamped(44, 182))))
+        }
+        _ = try await store.insert(streams, deviceId: whoop)
+        guard now > midnight + runEnd else { return }
+        _ = try await store.upsertWorkouts([WorkoutRow(
+            startTs: midnight + runStart, endTs: midnight + runEnd, sport: "Running", source: whoop,
+            durationS: Double(runEnd - runStart), energyKcal: 412, avgHr: 147, maxHr: 166, strain: 46,
+            distanceM: 7_240,
+            zonesJSON: "{\"zone1\":8,\"zone2\":27,\"zone3\":38,\"zone4\":21,\"zone5\":6}",
+            notes: nil, steps: nil)], deviceId: whoop)
     }
 
     // MARK: - helpers
