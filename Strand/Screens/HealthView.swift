@@ -789,7 +789,11 @@ private struct FitnessAgeSection: View {
                 case .trend:
                     if let m = fitnessAgeMetric { MetricDetailView(metric: m) }
                 case .settings:
+                    #if os(iOS)
+                    if DialDesign.isOn { DialSettingHost(page: .profile) } else { SettingsView() }
+                    #else
                     SettingsView()
+                    #endif
                 }
             }
             #if os(macOS)

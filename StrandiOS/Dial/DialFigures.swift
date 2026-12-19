@@ -45,7 +45,7 @@ struct DialCells: View {
 
     var body: some View {
         let across = typeSize.isAccessibilitySize ? 2 : cells.count > 1 && cells.count % 3 == 1 ? 4 : 3
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: across == 4 ? 4 : 8, alignment: .topLeading), count: across),
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .topLeading), count: across),
                   alignment: .leading, spacing: 14) {
             ForEach(cells) { c in
                 DialLink(to: c.to) {

@@ -139,6 +139,31 @@ struct DialSetName: View {
     var body: some View { Text(verbatim: name).font(.body).foregroundStyle(DialInk.ink).multilineTextAlignment(.leading) }
 }
 
+/// A name with its control beside it, or under it at the accessibility text sizes.
+struct DialPair<Control: View>: View {
+    private let name: String
+    private let control: () -> Control
+    @Environment(\.dynamicTypeSize) private var typeSize
+    init(_ name: String, @ViewBuilder control: @escaping () -> Control) { self.name = name; self.control = control }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                DialSetName(name)
+                HStack(spacing: 12) { control() }
+            }
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: 12) {
+                DialSetName(name)
+                Spacer(minLength: 4)
+                control()
+            }
+        }
+    }
+}
+
 /// The opening sentence, and the rest when it is asked for.
 struct DialNote: View {
     let text: String
@@ -213,12 +238,12 @@ struct DialPick<Value: Hashable>: View {
                 }
                 .pickerStyle(.inline).labelsHidden()
             } label: {
-                HStack(spacing: 8) {
-                    DialSetName(setting.title)
-                    Spacer(minLength: 8)
-                    Text(verbatim: options.first { $0.value == value }?.name ?? "").font(.body).foregroundStyle(DialInk.quiet).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(DialInk.quiet)
-                        .accessibilityHidden(true)
+                DialPair(setting.title) {
+                    HStack(spacing: 8) {
+                        Text(verbatim: options.first { $0.value == value }?.name ?? "").font(.body).foregroundStyle(DialInk.quiet).lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(DialInk.quiet)
+                            .accessibilityHidden(true)
+                    }
                 }
                 .frame(minHeight: 50)
                 .contentShape(Rectangle())
@@ -241,9 +266,7 @@ struct DialStep: View {
 
     var body: some View {
         DialSet(setting, note: note) {
-            HStack(spacing: 12) {
-                DialSetName(setting.title)
-                Spacer(minLength: 4)
+            DialPair(setting.title) {
                 Text(verbatim: value).font(.body).foregroundStyle(DialInk.quiet).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                 Stepper(setting.title, onIncrement: ways.up, onDecrement: ways.down).labelsHidden().fixedSize()
                     .accessibilityLabel(Text(verbatim: setting.title)).accessibilityValue(Text(verbatim: value))
@@ -305,9 +328,7 @@ struct DialTime: View {
 
     var body: some View {
         DialSet(setting, note: note) {
-            HStack(spacing: 10) {
-                DialSetName(setting.title)
-                Spacer(minLength: 8)
+            DialPair(setting.title) {
                 if let clear {
                     Button(action: clear) {
                         Image(systemName: "arrow.uturn.backward").font(.system(size: 14, weight: .semibold)).foregroundStyle(DialInk.quiet)
@@ -335,19 +356,18 @@ struct DialField<Trailing: View>: View {
     private let hint: String
     @Binding private var text: String
     private let trailing: () -> Trailing
+    @Environment(\.dynamicTypeSize) private var typeSize
     init(_ setting: DialSetting, _ text: Binding<String>, hint: String, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.setting = setting; self.hint = hint; _text = text; self.trailing = trailing
     }
 
     var body: some View {
         DialSet(setting) {
-            HStack(spacing: 10) {
-                DialSetName(setting.title)
-                Spacer(minLength: 8)
+            DialPair(setting.title) {
                 TextField(hint, text: $text)
-                    .font(.body).foregroundStyle(DialInk.ink).multilineTextAlignment(.trailing)
+                    .font(.body).foregroundStyle(DialInk.ink).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                     .autocorrectionDisabled().submitLabel(.done)
-                    .padding(.horizontal, 10).frame(height: 36).frame(maxWidth: 190)
+                    .padding(.horizontal, 10).frame(minHeight: 36).frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 190)
                     .background(DialInk.track, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityLabel(Text(verbatim: setting.title))
                 trailing()
@@ -370,14 +390,21 @@ struct DialDoLabel: View {
     var busy = false
     var opens = true
     var tint: Color = DialInk.ink
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let under = typeSize.isAccessibilitySize
         HStack(spacing: 13) {
             Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundStyle(tint == DialInk.ink ? DialInk.quiet : tint).frame(width: 26)
                 .accessibilityHidden(true)
-            Text(verbatim: name).font(.body).foregroundStyle(tint).multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: name).font(.body).foregroundStyle(tint)
+                if under, let detail { Text(verbatim: detail).font(.subheadline).foregroundStyle(DialInk.quiet) }
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, under ? 8 : 0)
             Spacer(minLength: 8)
-            if busy { ProgressView() } else if let detail { Text(verbatim: detail).font(.subheadline).foregroundStyle(DialInk.quiet).lineLimit(1) }
+            if busy { ProgressView() } else if !under, let detail { Text(verbatim: detail).font(.subheadline).foregroundStyle(DialInk.quiet).lineLimit(1) }
             if opens, !busy {
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(DialInk.quiet.opacity(0.7))
                     .accessibilityHidden(true)

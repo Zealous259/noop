@@ -3811,7 +3811,7 @@ extension SettingsView {
         DialSetCard(blurb: DialBlurb.connection) {
             DialSet(plain: {
                 HStack(spacing: 12) {
-                    DialDisc(icon: live.connected ? "applewatch.side.right" : "applewatch.slash", world: live.connected ? .charge : .effort)
+                    DialDisc(icon: live.connected ? "applewatch" : "applewatch.slash", world: live.connected ? .charge : .effort)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: strapStatusTitle).font(.headline).foregroundStyle(DialInk.ink)
                         Text(verbatim: strapStatusDetail).font(.subheadline).foregroundStyle(DialInk.quiet).fixedSize(horizontal: false, vertical: true)

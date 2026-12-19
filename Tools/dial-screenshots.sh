@@ -3,7 +3,7 @@
 # Screenshot the dial design in the iOS simulator on synthetic data. Fails if the app dies on any screen.
 #
 # Usage:
-#   Tools/dial-screenshots.sh path/to/NOOP.app path/to/output light|dark|small|new|pages|settings|tour
+#   Tools/dial-screenshots.sh path/to/NOOP.app path/to/output check|light|dark|small|new|pages|settings|tour
 
 set -euo pipefail
 
@@ -83,6 +83,29 @@ if [ "$SET" = new ]; then SEED=(--demo-days 2); fi
 SETTLE=25 shoot "$SET-0-first" ${SEED[@]+"${SEED[@]}"}   # the first launch writes the demo data
 
 case "$SET" in
+  check)
+    shoot check-1-look-top   --dial-push set:look
+    shoot check-2-look-end   --dial-push set:look --dial-bottom
+    tabs check-3
+    shoot check-4-today-a    --dial-down 1
+    shoot check-4-today-b    --dial-down 2
+    shoot check-4-today-c    --dial-bottom
+    shoot check-5-settings   --dial-push settings
+    shoot check-5-scales     --dial-push set:units
+    shoot check-5-strap      --dial-push set:connection
+    shoot check-5-automations --dial-push set:automations
+    shoot check-6-quick      --dial-push quick
+    xcrun simctl ui "$UDID" content_size accessibility-medium
+    shoot check-7-large-settings    --dial-push settings
+    shoot check-7-large-profile     --dial-push set:profile
+    shoot check-7-large-automations --dial-push set:automations --dial-bottom
+    shoot check-7-large-backup      --dial-push set:backup
+    xcrun simctl ui "$UDID" content_size large
+    # The first nights: a fresh copy with two days in it, so what has never been measured can be seen named.
+    xcrun simctl uninstall "$UDID" "$BUNDLE" && xcrun simctl install "$UDID" "$APP"
+    SETTLE=25 shoot check-8-new-today --demo-days 2
+    shoot check-8-new-today-end --demo-days 2 --dial-bottom
+    shoot check-9-alarms     --dial-push set:alarms -behavior.smartAlarmEnabled '<true/>' -windDown.enabled '<true/>' ;;
   light)
     tabs light
     tabs light-end --dial-bottom
@@ -110,7 +133,7 @@ case "$SET" in
   settings)
     # `-key '<true/>'` turns a switch on for one launch, so the rows that wait for it can be seen.
     shoot settings-1-end         --dial-push settings --dial-bottom
-    shoot settings-2-alarms      --dial-push set:alarms -behavior.smartAlarmEnabled '<true/>' -windDown.enabled '<true/>'
+    shoot settings-b-quick       --dial-push quick
     shoot settings-3-look        --dial-push set:look --dial-bottom
     shoot settings-4-automations --dial-push set:automations --dial-bottom
     shoot settings-5-power       --dial-push set:power -noopPowerSaving '<true/>'
@@ -118,7 +141,8 @@ case "$SET" in
     shoot settings-7-tests       --dial-push set:tests --dial-bottom
     shoot settings-8-about       --dial-push set:about --dial-bottom
     shoot settings-9-sources     --dial-push set:sources --dial-bottom
-    shoot settings-a-backup      --dial-push set:backup --dial-bottom ;;
+    shoot settings-a-backup      --dial-push set:backup --dial-bottom
+    shoot settings-z-alarms      --dial-push set:alarms -behavior.smartAlarmEnabled '<true/>' -windDown.enabled '<true/>' ;;
   small)
     tabs small
     tabs small-end --dial-bottom

@@ -182,14 +182,25 @@ struct DialRowLabel: View {
     var detail: String? = nil
     var tint: Color = DialInk.quiet
     var last = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 13) {
             Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundStyle(tint).frame(width: 26)
                 .accessibilityHidden(true)
-            Text(title).font(.body).foregroundStyle(DialInk.ink)
-            Spacer(minLength: 8)
-            if let detail { Text(detail).font(.subheadline).foregroundStyle(DialInk.quiet).lineLimit(1) }
+            if typeSize.isAccessibilitySize, let detail {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body).foregroundStyle(DialInk.ink)
+                    Text(detail).font(.subheadline).foregroundStyle(DialInk.quiet)
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, 8)
+                Spacer(minLength: 8)
+            } else {
+                Text(title).font(.body).foregroundStyle(DialInk.ink).multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(DialInk.quiet).lineLimit(1) }
+            }
             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(DialInk.quiet.opacity(0.7))
                 .accessibilityHidden(true)
         }

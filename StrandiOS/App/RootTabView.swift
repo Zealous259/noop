@@ -329,6 +329,7 @@ struct RootTabView: View {
         case "strap":    tabPaths[selectedTab].append(DialRoute.strap)
         case "trends":   tabPaths[selectedTab].append(DialRoute.trends)
         case "settings": tabPaths[selectedTab].append(DialRoute.settings)
+        case "quick":    quickAction = .menu
         case let page? where page.hasPrefix("set:"):
             if let page = DialSettingsPage(rawValue: String(page.dropFirst(4))) { tabPaths[selectedTab].append(DialRoute.setting(page)) }
         case "hrv":      tabPaths[selectedTab].append(TabRoute.metric("hrv"))
@@ -453,7 +454,7 @@ struct RootTabView: View {
     private func quickActionDestination(_ action: QuickAction) -> some View {
         switch action {
         case .menu:
-            QuickActionSheet { picked in
+            let pick: (QuickAction) -> Void = { picked in
                 // Swap the menu for the chosen destination on the next runloop so the sheet
                 // re-presents cleanly (avoids dismiss/re-present races). Calm easing on re-present.
                 quickAction = nil
@@ -461,8 +462,15 @@ struct RootTabView: View {
                     withAnimation(Self.sheetEase) { quickAction = picked }
                 }
             }
-            .presentationDetents([.height(344)])
-            .presentationDragIndicator(.hidden)
+            if dialDesign {
+                DialQuickActions(onPick: pick)
+                    .presentationDetents([.height(292), .medium])
+                    .presentationDragIndicator(.visible)
+            } else {
+                QuickActionSheet(onPick: pick)
+                    .presentationDetents([.height(344)])
+                    .presentationDragIndicator(.hidden)
+            }
         case .live:
             quickScreen(LiveView())
         case .workout:
@@ -790,6 +798,38 @@ private struct MoreRow: View {
 private enum QuickAction: Int, Identifiable {
     case menu, live, workout, journal, breathe
     var id: Int { rawValue }
+}
+
+/// The quick actions in the dial design: a tile each, in the colour of the tab it belongs to.
+private struct DialQuickActions: View {
+    let onPick: (QuickAction) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
+            tile("waveform.path.ecg", "Live heart rate", .body, .live)
+            tile("figure.run", "Start a workout", .effort, .workout)
+            tile("square.and.pencil", "Log the journal", .charge, .journal)
+            tile("wind", "Breathe", .rest, .breathe)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 32)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func tile(_ icon: String, _ name: LocalizedStringKey, _ world: DialWorld, _ to: QuickAction) -> some View {
+        Button { onPick(to) } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                Image(systemName: icon).font(.system(size: 22, weight: .semibold)).foregroundStyle(world.ink).frame(height: 28)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                Text(name).font(.headline).foregroundStyle(DialInk.ink).lineLimit(2).multilineTextAlignment(.leading)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+            .background(DialInk.page, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        }
+        .buttonStyle(DialPress())
+    }
 }
 
 /// The bottom sheet of quick actions presented by the centre FAB. Spec bottom sheet: surfaceOverlay

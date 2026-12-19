@@ -71,7 +71,7 @@ struct DialStrapView: View {
 struct DialDevicesRow: View {
     @EnvironmentObject private var router: NavRouter
     var body: some View {
-        Button { router.openDevices() } label: { DialRowLabel(icon: "applewatch.side.right", title: "Devices") }
+        Button { router.openDevices() } label: { DialRowLabel(icon: "applewatch", title: "Devices") }
     }
 }
 
@@ -107,7 +107,7 @@ private struct DialStrapHeader: View {
                 .accessibilityHidden(true)
             } else {
                 // No link, or no reading yet: the state itself is the headline, never a stale number.
-                Image(systemName: live.connected ? "applewatch.side.right" : "applewatch.slash")
+                Image(systemName: live.connected ? "applewatch" : "applewatch.slash")
                     .font(.system(size: 40, weight: .medium))
                     .accessibilityHidden(true)
             }

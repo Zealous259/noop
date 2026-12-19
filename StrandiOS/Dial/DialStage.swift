@@ -371,10 +371,10 @@ private struct DialStrapChip: View {
         if live.backfilling { return "arrow.triangle.2.circlepath" }
         switch battery {
         // Nearly empty has to show without reading the ring.
-        case .charge(let pct, let charging, _): return charging ? "bolt.fill" : pct <= 20 ? "battery.25percent" : "applewatch.side.right"
-        case .pending(let charging):      return charging ? "bolt.fill" : "applewatch.side.right"
+        case .charge(let pct, let charging, _): return charging ? "bolt.fill" : pct <= 20 ? "battery.25percent" : "applewatch"
+        case .pending(let charging):      return charging ? "bolt.fill" : "applewatch"
         case .offline:                    return "applewatch.slash"
-        case .notActiveDevice:            return "applewatch.side.right"
+        case .notActiveDevice:            return "applewatch"
         }
     }
 

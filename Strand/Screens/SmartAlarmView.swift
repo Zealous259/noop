@@ -828,7 +828,7 @@ extension SmartAlarmView {
                 DialSet(.alarmDays) { dialWeekdays }
                 if nextStrapAlarm() != nil {
                     DialSet(plain: {
-                        TimelineView(.periodic(from: .now, by: 60)) { tick in
+                        TimelineView(.everyMinute) { tick in
                             HStack {
                                 Text(verbatim: strapAlarmCountdown(from: tick.date) ?? "").font(.body.weight(.semibold)).foregroundStyle(DialWorld.charge.ink)
                                 Spacer(minLength: 8)
@@ -838,7 +838,7 @@ extension SmartAlarmView {
                         }
                     })
                 }
-                if !model.whoop5Detected { DialDo(.checkAlarm, "applewatch.side.right") { model.ble.getStrapAlarm() } }
+                if !model.whoop5Detected { DialDo(.checkAlarm, "applewatch") { model.ble.getStrapAlarm() } }
             }
         }
         .onChange(of: behavior.smartAlarmEnabled) { _, _ in model.applySmartAlarm() }
@@ -906,6 +906,7 @@ extension SmartAlarmView {
                                           set: { dialOverride(day, $0) }),
                              clear: overrides[day] == nil ? nil : { dialOverride(day, nil) })
                 }
+                DialWords(untouchedDayExplainer)
             }
         }
     }

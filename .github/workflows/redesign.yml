@@ -1,11 +1,14 @@
-# Builds the dial design: screenshots from the simulator, the app-target tests, and an unsigned .ipa.
-# Runs on the redesign branch only. No secrets, no signing identity.
+# Builds the dial design: pictures from the simulator, the app-target tests, and an unsigned .ipa.
+# Started by hand only, and on three machines at most, so it stays a light guest here.
+# No secrets, no signing identity.
 name: Redesign build
 
 on:
-  push:
-    branches: [redesign]
   workflow_dispatch:
+    inputs:
+      shots:
+        description: Picture sets to take, one after another (check light dark small new pages settings tour)
+        default: check
 
 permissions:
   contents: read
@@ -17,9 +20,9 @@ concurrency:
 jobs:
   # All three jobs use the Intel pools: the Apple silicon one can be full for longer than GitHub lets a job
   # wait, and it then fails without ever starting.
-  sim:
+  pictures:
     runs-on: macos-26-intel
-    timeout-minutes: 110
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
       - name: XcodeGen (pinned release, checksum verified)
@@ -38,40 +41,18 @@ jobs:
       - name: Errors
         if: failure()
         run: grep -E "error:" build.log | sort -u | head -80 || true
-      - name: Keep the app and the log
-        if: always()
+      - name: Pictures
+        env:
+          SETS: ${{ inputs.shots }}
         run: |
-          APP=$(find build/dd/Build/Products/Debug-iphonesimulator -maxdepth 1 -name '*.app' -type d 2>/dev/null | head -1)
-          if [ -n "$APP" ]; then ditto -c -k --keepParent "$APP" sim-app.zip; fi
+          APP=$(find build/dd/Build/Products/Debug-iphonesimulator -maxdepth 1 -name '*.app' -type d | head -1)
+          BAD=0
+          for set in $SETS; do Tools/dial-screenshots.sh "$APP" shots "$set" || BAD=1; done
+          exit $BAD
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: sim
-          path: |
-            sim-app.zip
-            build.log
-          if-no-files-found: error
-
-  shots:
-    needs: sim
-    runs-on: macos-26-intel
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        set: [light, dark, small, new, pages, settings, tour]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with: { name: sim }
-      - name: Screenshots
-        run: |
-          mkdir -p app && ditto -x -k sim-app.zip app
-          Tools/dial-screenshots.sh "$(find app -maxdepth 1 -name '*.app' -type d | head -1)" shots ${{ matrix.set }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: shots-${{ matrix.set }}
+          name: shots
           path: shots
           if-no-files-found: warn
 

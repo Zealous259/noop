@@ -62,7 +62,7 @@ struct DialSettingsView: View {
     private var field: some View {
         HStack(spacing: 9) {
             Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).accessibilityHidden(true)
-            TextField("Find a setting", text: $find).font(.body).foregroundStyle(DialInk.ink)
+            TextField("Find a setting", text: $find, prompt: Text("Find a setting").foregroundStyle(DialInk.quiet)).font(.body).foregroundStyle(DialInk.ink)
                 .focused($finding).submitLabel(.search).autocorrectionDisabled()
             if !find.isEmpty {
                 Button { find = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 17)).frame(width: 32, height: 44).contentShape(Rectangle()) }
@@ -71,7 +71,7 @@ struct DialSettingsView: View {
         }
         .foregroundStyle(DialInk.quiet)
         .padding(.leading, 14).padding(.trailing, find.isEmpty ? 14 : 6)
-        .frame(height: DialMetric.control)
+        .frame(minHeight: DialMetric.control)
         .dialLift(Capsule(), DialInk.card, shade: 0.08, radius: 10, drop: 6)
         .overlay { Capsule().strokeBorder(DialWorld.charge.ink, lineWidth: 2.5).opacity(finding ? 1 : 0) }
         .onTapGesture { finding = true }
@@ -261,9 +261,15 @@ struct DialFace: View {
     let size: CGFloat
     @EnvironmentObject private var profile: ProfileStore
     var body: some View {
-        ProfileAvatarView(imageData: profile.avatarImageData, size: size, fallbackTint: .white)
-            .background(DialWorld.strap.stage, in: Circle())
-            .accessibilityHidden(true)
+        Group {
+            if profile.hasAvatar {
+                ProfileAvatarView(imageData: profile.avatarImageData, size: size)
+            } else {
+                Image(systemName: "person").font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(.white)
+                    .frame(width: size, height: size).background(DialWorld.strap.stage, in: Circle())
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 #endif

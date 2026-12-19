@@ -650,7 +650,7 @@ extension AutomationsView {
     }
 
     private var dialWear: some View {
-        DialSetCard("On and off the wrist", icon: "applewatch.side.right") {
+        DialSetCard("On and off the wrist", icon: "applewatch") {
             DialField(.offshortcut, $behavior.wristOffShortcut, hint: String(localized: "Shortcut"))
             DialField(.onshortcut, $behavior.wristOnShortcut, hint: String(localized: "Shortcut"))
         }
